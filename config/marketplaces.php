@@ -51,8 +51,8 @@ return [
     // Conecta La (plataforma do "Shophub"). Auth por HEADER (x-api-key,
     // x-store-key, x-provider-key, x-user-email...). HOMOLOG = teste.conectala.
     'conectala' => [
-        'api_base' => env('MARKETPLACES_CONECTALA_BASE_URL', 'http://teste.conectala.com.br/app/Api/V1'),
-        'sellercenter_base' => env('MARKETPLACES_CONECTALA_SELLERCENTER_URL', 'http://teste.conectala.com.br/app'),
+        'api_base' => env('MARKETPLACES_CONECTALA_BASE_URL', 'https://teste.conectala.com.br/app/Api/V1'),
+        'sellercenter_base' => env('MARKETPLACES_CONECTALA_SELLERCENTER_URL', 'https://teste.conectala.com.br/app'),
     ],
     'webhooks' => [
         // Catch-all legado (api/webhooks/{marketplace}). So' usar quando NAO

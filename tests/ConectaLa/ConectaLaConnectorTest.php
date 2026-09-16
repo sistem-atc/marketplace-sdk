@@ -21,7 +21,9 @@ function conectaLaIntegration(array $settings = []): FakeIntegration
 }
 
 beforeEach(function () {
-    config(['marketplaces.conectala.api_base' => 'http://teste.conectala.com.br/app/Api/V1']);
+    // HTTPS: o portal deles nao serve HTTP, e este `set` mascarava o default do
+    // pacote — o teste passava com o endereco errado ate' 16/09/2026.
+    config(['marketplaces.conectala.api_base' => 'https://teste.conectala.com.br/app/Api/V1']);
 });
 
 it('orders()->queue manda os headers x-* e bate no GET /Orders', function () {
@@ -105,4 +107,41 @@ it('variations/tracking/companies/stores/users batem nos paths certos', function
     Http::assertSent(fn ($r) => str_contains($r->url(), '/Companies') && $r->method() === 'GET');
     Http::assertSent(fn ($r) => str_contains($r->url(), '/Stores/9') && $r->method() === 'PUT');
     Http::assertSent(fn ($r) => str_contains($r->url(), '/Users') && $r->method() === 'POST');
+});
+
+/**
+ * Autenticacao verificada contra a homologacao em 16/09/2026 (loja 133).
+ *
+ * O README dizia que so' `api_key` era obrigatoria; a API exige TRES. Falhar
+ * aqui, com o nome da setting que falta, poupa o 401 cuja mensagem cita o
+ * cabecalho e nao a setting.
+ */
+it('exige as tres settings obrigatorias, dizendo qual falta', function (array $settings, string $ausente) {
+    expect(fn () => MarketPlaces::ConectaLa()->infos(conectaLaIntegration($settings))->store())
+        ->toThrow(ConectaLaAuthenticationException::class, $ausente);
+})->with([
+    'sem api_key' => [['store_key' => '133', 'user_email' => 'u@x.com'], 'api_key'],
+    'sem store_key' => [['api_key' => 'K', 'user_email' => 'u@x.com'], 'store_key'],
+    'sem user_email' => [['api_key' => 'K', 'store_key' => '133'], 'user_email'],
+]);
+
+it('manda o x-application-id quando configurado', function () {
+    Http::fake(['*' => Http::response(['success' => true], 200)]);
+
+    MarketPlaces::ConectaLa()->infos(conectaLaIntegration([
+        'api_key' => 'K',
+        'store_key' => '133',
+        'user_email' => 'u@x.com',
+        'application_id' => 'APP123',
+    ]))->store();
+
+    Http::assertSent(fn ($request) => $request->hasHeader('x-application-id', 'APP123'));
+});
+
+it('o DEFAULT do pacote e HTTPS — o portal deles nao serve HTTP', function () {
+    // Le o arquivo, nao a config em memoria: o beforeEach sobrescreve.
+    $config = require __DIR__.'/../../config/marketplaces.php';
+
+    expect($config['conectala']['api_base'])->toStartWith('https://')
+        ->and($config['conectala']['sellercenter_base'])->toStartWith('https://');
 });
