@@ -46,3 +46,20 @@ it('fulfillmentStock usa /inventories/{id}/stock/fulfillment', function () {
         return str_contains($req->url(), '/inventories/LCQI05831/stock/fulfillment');
     });
 });
+
+it('fulfillmentReplenishment usa /marketplace/fbm/user-products/{id}/replenishment com country', function () {
+    Http::fake([
+        'api.mercadolibre.com/marketplace/fbm/user-products/*' => Http::response([
+            'identifiers' => ['user_product_id' => 'MLBU802478131', 'inventory_id' => 'WZHM87970', 'seller_sku' => '42'],
+            'stock' => ['total_stock' => 62, 'shipping_urgency' => 'NO_URGENCY', 'minimum_distributable_stock' => 0],
+        ], 200),
+    ]);
+
+    $resp = MarketPlaces::MercadoLivre()->inventory(mlInventoryIntegration())
+        ->fulfillmentReplenishment('MLBU802478131');
+
+    expect($resp['stock']['total_stock'])->toBe(62);
+
+    Http::assertSent(fn ($req) => str_contains($req->url(), '/marketplace/fbm/user-products/MLBU802478131/replenishment')
+        && str_contains($req->url(), 'country=BR'));
+});

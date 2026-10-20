@@ -31,4 +31,30 @@ class InventoryMethods extends BaseMethods
             $this->makeRequest(HttpMethod::GET, "/inventories/{$inventoryId}/stock/fulfillment")
         );
     }
+
+    /**
+     * Planejamento de reposicao de um User Product no Full.
+     *
+     * GET /marketplace/fbm/user-products/{user_product_id}/replenishment?country=BR
+     *
+     * O user_product_id (MLBU...) vem de /items (`user_product_id`, ou
+     * `variations[].user_product_id`). Retorna {identifiers, product, stock,
+     * sales, recommendation, eligibility_benefits}. `stock.total_stock` soma o
+     * disponivel, o aguardando chegada ("Entrada pendente" do painel) e o
+     * reservado em transferencia — por isso difere do `total` de
+     * fulfillmentStock(): a diferenca e' o que ainda nao chegou ao CD.
+     *
+     * Liberacao gradual: produtos ainda nao habilitados devolvem 400
+     * "This User Product is not yet available for replenishment through the API".
+     *
+     * @return array<string, mixed>
+     */
+    public function fulfillmentReplenishment(string $userProductId, string $country = 'BR'): array
+    {
+        return $this->makeRequest(
+            HttpMethod::GET,
+            '/marketplace/fbm/user-products/'.rawurlencode($userProductId).'/replenishment',
+            ['country' => strtoupper($country)]
+        );
+    }
 }
