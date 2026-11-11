@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace SistemAtc\Marketplaces\Tiktok;
 
 use SistemAtc\Marketplaces\Contracts\MarketplaceIntegration;
+use SistemAtc\Marketplaces\Tiktok\Ads\Endpoints\Campaign\CampaignMethods as AdsCampaignMethods;
 use SistemAtc\Marketplaces\Tiktok\Ads\Endpoints\Reporting\ReportingMethods as AdsReportingMethods;
 use SistemAtc\Marketplaces\Tiktok\Endpoints\Analytics\AnalyticsMethods;
 use SistemAtc\Marketplaces\Tiktok\Endpoints\AffiliateCreator\AffiliateCreatorMethods;
@@ -201,5 +202,15 @@ class Tiktok
     public function ads(MarketplaceIntegration $integration): AdsReportingMethods
     {
         return new AdsReportingMethods($integration);
+    }
+
+    /**
+     * Marketing API — cadastro e status (ligada/desligada) das campanhas do
+     * Ads Manager e do GMV Max. Mesma integration de ADS do `ads()`; exige o
+     * escopo de campanha no app de ads.
+     */
+    public function adsCampaigns(MarketplaceIntegration $integration): AdsCampaignMethods
+    {
+        return new AdsCampaignMethods($integration);
     }
 }
