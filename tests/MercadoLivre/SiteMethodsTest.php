@@ -170,12 +170,12 @@ describe('SiteMethods', function () {
         siteMethodsAssertSent('GET', ['/communications/notices', 'limit=20', 'offset=40']);
     });
 
-    it('usersMultiGet: GET /users?ids=a,b', function () {
-        Http::fake(['api.mercadolibre.com/users?*' => Http::response([])]);
+    it('usersMultiGet: GET /users/bulk?ids=a,b', function () {
+        Http::fake(['api.mercadolibre.com/users/bulk?*' => Http::response([])]);
 
         $result = siteMethodsMethods()->usersMultiGet([401114259, 287440999]);
 
-        siteMethodsAssertSent('GET', ['/users?', 'ids=401114259%2C287440999']);
+        siteMethodsAssertSent('GET', ['/users/bulk?', 'ids=401114259%2C287440999']);
     });
 
     it('blockedUsers: GET /block-api/search/users/{id}?type', function () {

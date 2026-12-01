@@ -61,9 +61,15 @@ class ItemMethods extends BaseMethods
     }
 
     /**
-     * Multiget de anuncios: GET /items?ids=MLB1,MLB2&attributes=...
+     * Multiget de anuncios: GET /items/bulk?ids=MLB1,MLB2&attributes=...
      * Max 20 ids por chamada (limite do ML). Retorna lista de
      * {code, body} — body com os atributos pedidos (ex.: seller_custom_field).
+     *
+     * O multiget antigo (GET /items?ids=) foi descontinuado pelo ML em
+     * 25/10/2026 e responde 403 ResourceDeprecated ("client no longer allowed
+     * to consume this resource") de forma intermitente. No /items/bulk cada
+     * elemento vem como {id, status_code, body} e os atributos do anuncio
+     * levam o prefixo `body.` — o SDK prefixa e devolve no formato antigo.
      *
      * @param  array<int, string>  $itemIds
      * @param  array<int, string>  $attributes  ex.: ['id','seller_custom_field','status']
@@ -77,12 +83,18 @@ class ItemMethods extends BaseMethods
 
         $query = ['ids' => implode(',', array_slice($itemIds, 0, 20))];
         if ($attributes !== []) {
-            $query['attributes'] = implode(',', $attributes);
+            $query['attributes'] = implode(',', ['id', 'status_code', ...array_map(
+                fn (string $a) => str_starts_with($a, 'body.') ? $a : 'body.'.$a,
+                $attributes,
+            )]);
         }
 
         return array_map(
-            fn (array $row) => ItemMultiGetResult::fromArray($row),
-            (array) $this->makeRequest(HttpMethod::GET, '/items', $query),
+            fn (array $row) => ItemMultiGetResult::fromArray([
+                'code' => $row['status_code'] ?? $row['code'] ?? null,
+                'body' => $row['body'] ?? null,
+            ]),
+            (array) $this->makeRequest(HttpMethod::GET, '/items/bulk', $query),
         );
     }
 

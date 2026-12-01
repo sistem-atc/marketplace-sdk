@@ -187,14 +187,21 @@ class SiteMethods extends BaseMethods
     }
 
     /**
-     * Multiget de usuários (GET /users?ids=a,b): `[{code, body{...}}]` por id.
+     * Multiget de usuários (GET /users/bulk?ids=a,b): `[{code, body{...}}]` por id.
+     *
+     * O GET /users?ids= foi descontinuado pelo ML junto com o /items?ids=
+     * (25/10/2026). O /users/bulk devolve {id, status_code, body}; o SDK
+     * mantém o formato antigo {code, body}.
      *
      * @param  array<int, int|string>  $userIds
      * @return array<int, array<string, mixed>>
      */
     public function usersMultiGet(array $userIds): array
     {
-        return $this->makeRequest(HttpMethod::GET, '/users', ['ids' => implode(',', $userIds)]);
+        return array_map(
+            fn (array $row) => ['code' => $row['status_code'] ?? $row['code'] ?? null, 'body' => $row['body'] ?? null],
+            (array) $this->makeRequest(HttpMethod::GET, '/users/bulk', ['ids' => implode(',', $userIds)]),
+        );
     }
 
     /**
