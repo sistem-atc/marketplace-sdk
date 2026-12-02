@@ -57,9 +57,18 @@ class ProductMethods extends BaseMethods
     /** Versao da API de produto (mesma convencao de /order/{version}/...). */
     private const VERSION = '202309';
 
+    /** Modos de `sku_warehouse_stock_update_mode` aceitos pelo Update Inventory. */
+    public const STOCK_UPDATE_MODE_INCREMENTAL = 'INCREMENTAL';
+
+    public const STOCK_UPDATE_MODE_FULL = 'FULL';
+
     /**
      * Busca produtos do seller. page_size e page_token vao na QUERY (a API
      * recusa page_size no body); os filtros (status, etc) vao no body.
+     *
+     * Anuncio temporario de LIVE (`LIVE_QUICK`) fica FORA da busca por padrao:
+     * pra incluir, mande `'include_live_quick_products' => true` nos filtros
+     * (default da API e' false = so' produtos NORMAL).
      */
     public function search(array $filters = [], int $pageSize = 20, ?string $pageToken = null): ProductSearchResponseDTO
     {
@@ -73,9 +82,26 @@ class ProductMethods extends BaseMethods
         return ProductSearchResponseDTO::fromArray($response['data'] ?? []);
     }
 
-    public function get(string $productId): ProductResponseDTO
+    /**
+     * Detalhe do produto.
+     *
+     * `$queryOptions` liga campos opt-in da resposta. Hoje o unico documentado
+     * e' `GET_PRODUCT_DETAIL_URL`, que faz voltar `detail_url`
+     * (`ProductResponseDTO::$detailUrl`) — link de deep link que abre a pagina
+     * do produto no app do TikTok. Sem a opcao o campo nao vem e a resposta e'
+     * identica a de antes. O link e' DINAMICO: busque na hora de usar, nao
+     * guarde (o formato pode mudar).
+     *
+     * A doc nao mostra como serializar varias opcoes na query; seguimos a
+     * convencao do resto da API (lista separada por virgula).
+     *
+     * @param  list<string>  $queryOptions  ex.: ['GET_PRODUCT_DETAIL_URL']
+     */
+    public function get(string $productId, array $queryOptions = []): ProductResponseDTO
     {
-        $response = $this->makeRequest(HttpMethod::GET, '/product/'.self::VERSION."/products/{$productId}");
+        $query = $queryOptions === [] ? [] : ['query_options' => implode(',', $queryOptions)];
+
+        $response = $this->makeRequest(HttpMethod::GET, '/product/'.self::VERSION."/products/{$productId}", $query);
 
         return ProductResponseDTO::fromArray($response['data'] ?? []);
     }
@@ -87,11 +113,93 @@ class ProductMethods extends BaseMethods
         ]);
     }
 
-    public function updateStock(string $productId, array $skus): array
+    /**
+     * Update Inventory — `POST /product/202309/products/{id}/stocks/update`.
+     *
+     * `$skus`: itens `{id, inventory: [{warehouse_id, quantity}], unlink_warehouse_ids?: [..]}`.
+     *
+     * `$mode` (`sku_warehouse_stock_update_mode`, vale pra TODOS os SKUs da
+     * chamada):
+     *   - null (omitido): comportamento antigo, inalterado.
+     *   - INCREMENTAL: atualiza os armazens informados e CRIA o vinculo
+     *     SKU-armazem se faltar; desvincula so' o que vier em
+     *     `unlink_warehouse_ids`. Armazem fora das duas listas fica como esta'.
+     *     E' o modo recomendado pra sincronizacao de rotina.
+     *   - FULL: o `inventory` de cada SKU vira a lista COMPLETA de armazens —
+     *     vinculo omitido e' REMOVIDO. Nao recomendado pra rotina.
+     *
+     * Validamos aqui o que a API recusaria (InvalidArgumentException, sem
+     * chamada): `unlink_warehouse_ids` so' em INCREMENTAL; o mesmo armazem nao
+     * pode estar em `inventory` e em `unlink_warehouse_ids` do mesmo SKU; em
+     * INCREMENTAL cada SKU precisa de inventory OU unlink nao vazio (unlink
+     * puro e' permitido); em FULL o inventory e' obrigatorio.
+     *
+     * Restricoes que so' a API sabe checar: o desvinculo passa por
+     * elegibilidade (sem estoque reservado pra pedido em aberto, estoque
+     * restante cobrindo reserva de campanha), o SKU tem de ficar com ao menos
+     * 1 armazem, e armazem FBT NUNCA pode ir na lista, em modo nenhum (nem em
+     * FULL com quantidade inalterada). Mande desvinculos em chamadas
+     * INCREMENTAL SEPARADAS da sincronizacao de estoque — uma restricao de
+     * desvinculo nao deve travar a atualizacao de quantidade.
+     *
+     * ARMADILHA: sucesso PARCIAL. O retorno e' o envelope cru; confira
+     * `$retorno['data']['errors']` MESMO com `$retorno['code'] === 0` — SKU ou
+     * armazem individual pode ter falhado.
+     *
+     * @param  list<array<string, mixed>>  $skus
+     * @param  string|null  $mode  self::STOCK_UPDATE_MODE_INCREMENTAL | self::STOCK_UPDATE_MODE_FULL
+     * @return array<string, mixed> envelope {code, message, data: {errors?: list<...>}, request_id}
+     */
+    public function updateStock(string $productId, array $skus, ?string $mode = null): array
     {
-        return $this->makeRequest(HttpMethod::POST, '/product/'.self::VERSION."/products/{$productId}/stocks/update", [], [
-            'skus' => $skus,
-        ]);
+        $this->assertStockUpdatePayload($skus, $mode);
+
+        $body = ['skus' => $skus];
+        if ($mode !== null) {
+            $body['sku_warehouse_stock_update_mode'] = $mode;
+        }
+
+        return $this->makeRequest(HttpMethod::POST, '/product/'.self::VERSION."/products/{$productId}/stocks/update", [], $body);
+    }
+
+    /**
+     * Regras do Update Inventory que a API recusaria — falhar antes evita
+     * gastar a chamada (e, em FULL, evita desvincular por engano).
+     *
+     * @param  list<array<string, mixed>>  $skus
+     */
+    private function assertStockUpdatePayload(array $skus, ?string $mode): void
+    {
+        if ($mode !== null && ! in_array($mode, [self::STOCK_UPDATE_MODE_INCREMENTAL, self::STOCK_UPDATE_MODE_FULL], true)) {
+            throw new \InvalidArgumentException("sku_warehouse_stock_update_mode invalido: '{$mode}' (use INCREMENTAL ou FULL).");
+        }
+
+        foreach ($skus as $sku) {
+            $skuId = (string) ($sku['id'] ?? '?');
+            $inventory = $sku['inventory'] ?? [];
+            $unlink = $sku['unlink_warehouse_ids'] ?? [];
+
+            if ($unlink !== [] && $mode !== self::STOCK_UPDATE_MODE_INCREMENTAL) {
+                throw new \InvalidArgumentException("SKU {$skuId}: unlink_warehouse_ids so' e' aceito no modo INCREMENTAL.");
+            }
+
+            $inventoryWarehouses = array_map(
+                static fn ($item) => (string) ($item['warehouse_id'] ?? ''),
+                is_array($inventory) ? $inventory : [],
+            );
+            $both = array_intersect($inventoryWarehouses, array_map('strval', $unlink));
+            if ($both !== []) {
+                throw new \InvalidArgumentException("SKU {$skuId}: armazem ".implode(',', $both).' esta em inventory e em unlink_warehouse_ids ao mesmo tempo.');
+            }
+
+            if ($mode === self::STOCK_UPDATE_MODE_INCREMENTAL && $inventory === [] && $unlink === []) {
+                throw new \InvalidArgumentException("SKU {$skuId}: no modo INCREMENTAL informe inventory ou unlink_warehouse_ids.");
+            }
+
+            if ($mode === self::STOCK_UPDATE_MODE_FULL && $inventory === []) {
+                throw new \InvalidArgumentException("SKU {$skuId}: no modo FULL o inventory nao pode ser vazio.");
+            }
+        }
     }
 
     // ---------------------------------------------------------------------
@@ -211,6 +319,18 @@ class ProductMethods extends BaseMethods
      * Valida um payload de Create Product SEM criar o produto. Vale rodar antes
      * de todo publish — o payload e' o mesmo do `create`.
      *
+     * Campos de topo do Create Product que o payload cru ja' aceita (o SDK nao
+     * os monta — so' repassa):
+     *   - `is_live_quick` (bool, default false): true cria anuncio TEMPORARIO
+     *     de LIVE (`LIVE_QUICK`); exige permissao da loja.
+     *   - `is_blind_box` (bool, SO' JP): caixa surpresa / lucky bag.
+     *   - `product_attributes[].metric_standard_info` ({id, metric_value_module_infos[{id, value, unit_id}]}):
+     *     atributo por MEDIDA (ex.: % de cada fibra), usando os ids do template
+     *     da categoria.
+     *   - `skus[].seller_sku`: OBRIGATORIO quando a regra da categoria diz
+     *     `seller_sku.is_required` (loja POP cross-border na UE) — ver
+     *     `CategoryMethods::getCategoryRules()`.
+     *
      * @param  array<string, mixed>  $product
      */
     public function checkListing(array $product): ProductListingCheckResponseDTO
@@ -224,7 +344,10 @@ class ProductMethods extends BaseMethods
      * Categoria sugerida a partir de titulo/descricao/imagens. Use
      * `leafCategoryId` no Create Product — produto so' entra em categoria folha.
      *
-     * @param  array<string, mixed>  $payload  title, description, images[], category_version, locale...
+     * Pra anuncio temporario de LIVE mande `'is_live_quick' => true` no payload:
+     * a recomendacao muda (categorias de LIVE_QUICK). Default false = NORMAL.
+     *
+     * @param  array<string, mixed>  $payload  title, description, images[], category_version, locale, is_live_quick...
      */
     public function recommendCategory(array $payload): RecommendCategoryResponseDTO
     {
@@ -236,6 +359,10 @@ class ProductMethods extends BaseMethods
     /**
      * Tabelas de medidas da loja. Pagina por page_token na QUERY; `ids` tem
      * precedencia sobre `keyword` quando os dois vao juntos.
+     *
+     * Cada tabela traz `targetRegions` (mercados do conteudo localizado). Campo
+     * AUSENTE nao quer dizer "vale no mundo todo", e ele nao decide onde o
+     * produto pode ser listado.
      *
      * @param  list<string>  $ids     max 50
      * @param  list<string>  $locales idiomas das imagens a retornar

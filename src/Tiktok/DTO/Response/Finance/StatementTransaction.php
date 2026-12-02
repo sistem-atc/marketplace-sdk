@@ -122,5 +122,13 @@ final class StatementTransaction implements DTOInterface
         public readonly ?string $type = null,
         #[ArrayOf(SkuStatementTransaction::class)]
         public readonly ?array $skuStatementTransactions = null,
+        /**
+         * Taxa Smart Shipping (frete gratis co-financiado do Smart Promotion,
+         * por ora so' Polonia — Fee ID 428 / Statement ID 3089). Mesma regra
+         * da taxa SFP (217). A doc ainda nao fechou o tipo (numero ou string)
+         * nem o default fora da PL ("0" ou ausente): STRING aqui, como todo
+         * dinheiro TikTok — o AutoHydrate converte se vier numero.
+         */
+        public readonly ?string $smartShippingFeeAmount = null,
     ) {}
 }

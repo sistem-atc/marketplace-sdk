@@ -20,5 +20,13 @@ final class SizeChart implements DTOInterface
         public readonly ?string $templateName = null,
         #[ArrayOf(SizeChartImage::class)]
         public readonly ?array $images = null,
+        /**
+         * Mercados registrados pro conteudo localizado da tabela (ex.:
+         * ["US", "GB"]); pode trazer entrada historica. AUSENTE nao significa
+         * "mundo todo", e o campo nao decide onde o produto pode ser listado.
+         *
+         * @var list<string>|null
+         */
+        public readonly ?array $targetRegions = null,
     ) {}
 }

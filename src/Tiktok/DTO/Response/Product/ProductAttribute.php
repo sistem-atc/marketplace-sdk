@@ -26,5 +26,11 @@ final class ProductAttribute implements DTOInterface
         public readonly ?string $name = null,
         #[ArrayOf(AttributeValue::class)]
         public readonly ?array $values = null,
+        /**
+         * Valores por MEDIDA (`metric_standard_info`) — so' em atributo cuja
+         * categoria tem template de medida (ex.: % de cada fibra do tecido).
+         * Null no atributo comum.
+         */
+        public readonly ?MetricStandardInfo $metricStandardInfo = null,
     ) {}
 }

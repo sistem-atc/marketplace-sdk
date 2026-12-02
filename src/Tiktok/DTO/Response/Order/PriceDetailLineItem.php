@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace SistemAtc\Marketplaces\Tiktok\DTO\Response\Order;
 
+use SistemAtc\Marketplaces\Common\Attributes\ArrayOf;
 use SistemAtc\Marketplaces\Common\Traits\AutoHydrate;
 use SistemAtc\Marketplaces\Common\Traits\CastToArray;
 use SistemAtc\Marketplaces\Contracts\DTOInterface;
@@ -13,6 +14,13 @@ use SistemAtc\Marketplaces\Contracts\DTOInterface;
  *
  * Mesmos campos do nivel raiz, por item. Dinheiro e' STRING, como em todo o
  * TikTok — tipar float comeria a casa decimal.
+ *
+ * `sellerFundedProductPromotions` / `sellerFundedShippingPromotions` (so' US):
+ * quais campanhas do VENDEDOR explicam o desconto do item, separando produto
+ * de frete. Lista ausente ou vazia = nenhuma promocao a registrar.
+ *
+ * @property list<SellerFundedPromotion>|null $sellerFundedProductPromotions
+ * @property list<SellerFundedPromotion>|null $sellerFundedShippingPromotions
  */
 final class PriceDetailLineItem implements DTOInterface
 {
@@ -47,5 +55,9 @@ final class PriceDetailLineItem implements DTOInterface
         public readonly ?string $skuGiftNetPrice = null,
         public readonly ?string $distanceShippingFee = null,
         public readonly ?string $distanceFee = null,
+        #[ArrayOf(SellerFundedPromotion::class)]
+        public readonly ?array $sellerFundedProductPromotions = null,
+        #[ArrayOf(SellerFundedPromotion::class)]
+        public readonly ?array $sellerFundedShippingPromotions = null,
     ) {}
 }

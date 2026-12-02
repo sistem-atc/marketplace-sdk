@@ -40,14 +40,17 @@ use SistemAtc\Marketplaces\Tiktok\Support\HttpClientFactory;
  *
  * As versoes NAO sao uniformes: o nucleo de pacote e' 202309, mas convivem
  * 202407 (bundle), 202502 (invoice), 202508 (tracking validation), 202510
- * (bundle v2), 202512 (create package), 202601 (redeem), 202606 (POD) e
- * 202607 (alfandega). Por isso cada metodo carrega a sua, e nao existe uma
+ * (bundle v2), 202512 (create package), 202601 (redeem), 202606 (POD),
+ * 202607 (alfandega) e 202610 (envio fracionado com varios rastreios). Por isso cada metodo carrega a sua, e nao existe uma
  * DEFAULT_VERSION unica na classe.
  */
 class FulfillmentMethods extends BaseMethods
 {
     /** Limite declarado na doc do Search Package / Search Combinable Packages. */
     private const MAX_PAGE_SIZE = 50;
+
+    /** Teto de rastreios num pacote fracionado (Mark As Shipped / Update Shipping Info 202610). */
+    private const MAX_TRACKING_NUMBERS_PER_PACKAGE = 5;
 
     /** Teto do arquivo de nota no Upload Invoice (1MB, ja' em base64). */
     private const MAX_INVOICE_BASE64_BYTES = 1024 * 1024;
@@ -267,6 +270,16 @@ class FulfillmentMethods extends BaseMethods
      *   2 = pedido dividido em varios  -> usa `order_line_item`
      *   3 = varios pedidos num pacote  -> usa `order_list_ids`
      *
+     * `$warehouseId` (opcional, so' US local-to-local elegivel): compra a
+     * etiqueta com o endereco DESSE armazem (de `GET /logistics/202309/warehouses`,
+     * SALES_WAREHOUSE + ENABLED). Nao move estoque nem muda frete/prazo do
+     * comprador. Omitir NAO volta pro armazem original: o TikTok decide, e se
+     * uma troca anterior ficou gravada (mesmo com a compra da etiqueta tendo
+     * falhado) vale a ultima — no retry, mande o armazem EXPLICITO. Se o fluxo
+     * escolhe o servico, cote de novo em `getEligibleShippingServices` com o
+     * mesmo armazem; servico cotado pra outro armazem nao vale. Confira o
+     * armazem real no `getPackageDetail()->warehouseId`.
+     *
      * @param  array<int, array{order_line_id?: string, sub_item_id?: string}>|null  $orderLineItem
      * @param  list<string>|null  $orderListIds
      * @param  array{length: string, width: string, height: string, unit: string}|null  $dimension
@@ -281,6 +294,7 @@ class FulfillmentMethods extends BaseMethods
         ?array $weight = null,
         ?string $shippingServiceId = null,
         string $version = '202512',
+        ?string $warehouseId = null,
     ): CreatePackageResponseDTO {
         $body = array_filter([
             'ship_type' => $shipType,
@@ -290,6 +304,7 @@ class FulfillmentMethods extends BaseMethods
             'dimension' => $dimension,
             'weight' => $weight,
             'shipping_service_id' => $shippingServiceId,
+            'warehouse_id' => $warehouseId,
         ], static fn ($v) => $v !== null);
 
         $response = $this->makeRequest(
@@ -298,6 +313,43 @@ class FulfillmentMethods extends BaseMethods
             [],
             $body,
         );
+
+        return CreatePackageResponseDTO::fromArray($response['data'] ?? []);
+    }
+
+    /**
+     * Cria um pacote no formato ANTIGO — `POST /fulfillment/202309/packages`.
+     *
+     * Irmao de `createPackage` (202512) pra integracao que ainda esta' no
+     * 202309: o corpo e' outro (`order_id` + `order_line_item_ids`, sem
+     * `ship_type`) — nao misture os dois formatos. Mesma resposta.
+     *
+     * `$warehouseId`: mesma semantica do `createPackage` (troca de armazem
+     * antes da etiqueta, US local-to-local; omitir nao reverte troca anterior).
+     * Criar compra a ETIQUETA: so' chame pra envio que vai acontecer.
+     *
+     * @param  list<string>  $orderLineItemIds
+     * @param  array{length: string, width: string, height: string, unit: string}|null  $dimension
+     * @param  array{value: string, unit: string}|null  $weight
+     */
+    public function createPackageV202309(
+        string $orderId,
+        array $orderLineItemIds = [],
+        ?array $dimension = null,
+        ?array $weight = null,
+        ?string $shippingServiceId = null,
+        ?string $warehouseId = null,
+    ): CreatePackageResponseDTO {
+        $body = array_filter([
+            'order_id' => $orderId,
+            'order_line_item_ids' => $orderLineItemIds !== [] ? array_values($orderLineItemIds) : null,
+            'warehouse_id' => $warehouseId,
+            'shipping_service_id' => $shippingServiceId,
+            'weight' => $weight,
+            'dimension' => $dimension,
+        ], static fn ($v) => $v !== null);
+
+        $response = $this->makeRequest(HttpMethod::POST, '/fulfillment/202309/packages', [], $body);
 
         return CreatePackageResponseDTO::fromArray($response['data'] ?? []);
     }
@@ -493,6 +545,121 @@ class FulfillmentMethods extends BaseMethods
         );
 
         return true;
+    }
+
+    /**
+     * Despacha com UM OU MAIS rastreios (envio fracionado de item volumoso) —
+     * `POST /fulfillment/202610/orders/{order_id}/packages` (Mark Package As
+     * Shipped 202610).
+     *
+     * So' vale pra envio pelo VENDEDOR (3PL, `shipping_type` = SELLER), pacote
+     * de UMA linha / UM SKU (sem multi-SKU nem kit virtual) e loja na
+     * ALLOWLIST — a allowlist nao e' consultavel por API (pede-se ao AM); sem
+     * ela, mais de 1 rastreio da' erro. Fora disso, despache com 1 rastreio.
+     *
+     * Volta UM `package_id` so' pro despacho inteiro: os volumes se distinguem
+     * pelo rastreio (veja `PackageDetailResponseDTO::parcels()`).
+     *
+     * Mande a lista COMPLETA ja' no despacho: depois so' cabe UMA atualizacao
+     * (`updatePackageShippingInfoList`). Cada item pode ter transportadora
+     * propria. A `note` aparece pro COMPRADOR — nada de codigo interno ou dado
+     * pessoal. Rastreio sem espaco/hifen (21004012). Um item invalido derruba
+     * a chamada inteira (21011022).
+     *
+     * Validamos antes da chamada: 1 a 5 itens, sem rastreio repetido
+     * (21011025), e exatamente UMA linha em `$orderLineList` quando houver
+     * mais de um rastreio. `sub_item_id` e' opcional fora de kit.
+     *
+     * @param  list<array{tracking_number: string, shipping_provider_id: string, note?: string}>  $shippingInfoList
+     * @param  list<array{order_line_id: string, sub_item_id?: string}>  $orderLineList  substitui o antigo order_line_item_ids
+     * @return array<string, mixed> `data` cru (package_id...)
+     */
+    public function markPackageAsShipped(
+        string $orderId,
+        array $shippingInfoList,
+        array $orderLineList = [],
+        string $version = '202610',
+    ): array {
+        $this->assertShippingInfoList($shippingInfoList);
+
+        if (count($shippingInfoList) > 1 && count($orderLineList) !== 1) {
+            throw new InvalidArgumentException('Envio com mais de um rastreio exige exatamente UMA linha em order_line_list.');
+        }
+
+        $body = ['shipping_info_list' => array_values($shippingInfoList)];
+        if ($orderLineList !== []) {
+            $body['order_line_list'] = array_values($orderLineList);
+        }
+
+        $response = $this->makeRequest(
+            HttpMethod::POST,
+            "/fulfillment/{$version}/orders/".rawurlencode($orderId).'/packages',
+            [],
+            $body,
+        );
+
+        return $response['data'] ?? [];
+    }
+
+    /**
+     * Substitui a lista de rastreios de um pacote ja' despachado —
+     * `POST /fulfillment/202610/packages/{id}/shipping_info/update` (Update
+     * Package Shipping Info 202610).
+     *
+     * A lista enviada vira a lista OFICIAL: rastreio omitido e' DESCARTADO,
+     * nao preservado. Inclua os que devem ficar (com transportadora e nota).
+     * Nao usa `type=ADD/REPLACE`. So' pacote de envio do vendedor ja'
+     * despachado (21011043 / 21011004).
+     *
+     * UMA atualizacao so' (dentro de 72h ou antes da entrega, conforme o risco
+     * do vendedor): a chamada inteira consome a cota (21011051/21011052) e
+     * fora da janela vem 21011050 — nao insista em retry.
+     *
+     * Para o caso de 1 rastreio no formato antigo, `updatePackageShippingInfo`
+     * (202309) continua valendo.
+     *
+     * @param  list<array{tracking_number: string, shipping_provider_id: string, note?: string}>  $shippingInfoList
+     */
+    public function updatePackageShippingInfoList(
+        string $packageId,
+        array $shippingInfoList,
+        string $version = '202610',
+    ): bool {
+        $this->assertShippingInfoList($shippingInfoList);
+
+        $this->makeRequest(
+            HttpMethod::POST,
+            "/fulfillment/{$version}/packages/".rawurlencode($packageId).'/shipping_info/update',
+            [],
+            ['shipping_info_list' => array_values($shippingInfoList)],
+        );
+
+        return true;
+    }
+
+    /**
+     * Regras do `shipping_info_list[]` (202610) que a API recusaria.
+     *
+     * @param  array<int, array<string, mixed>>  $shippingInfoList
+     */
+    private function assertShippingInfoList(array $shippingInfoList): void
+    {
+        $count = count($shippingInfoList);
+        if ($count === 0 || $count > self::MAX_TRACKING_NUMBERS_PER_PACKAGE) {
+            throw new InvalidArgumentException(sprintf(
+                'shipping_info_list aceita de 1 a %d rastreios (recebeu %d).',
+                self::MAX_TRACKING_NUMBERS_PER_PACKAGE,
+                $count,
+            ));
+        }
+
+        $trackings = array_map(static fn ($i) => (string) ($i['tracking_number'] ?? ''), $shippingInfoList);
+        if (in_array('', $trackings, true)) {
+            throw new InvalidArgumentException('Todo item de shipping_info_list precisa de tracking_number.');
+        }
+        if (count(array_unique($trackings)) !== $count) {
+            throw new InvalidArgumentException('Rastreio repetido em shipping_info_list (a API recusa com 21011025).');
+        }
     }
 
     /**
@@ -885,6 +1052,10 @@ class FulfillmentMethods extends BaseMethods
      * @param  list<string>  $orderLineItemIds
      * @param  array{value?: string, unit?: string}|null  $weight  valor em STRING (GRAM|POUND)
      * @param  array{length?: string, width?: string, height?: string, unit?: string}|null  $dimension
+     * `$warehouseId` (opcional, so' US local-to-local elegivel): cota os
+     * servicos saindo DESSE armazem. Use o mesmo armazem no createPackage /
+     * createPackageV202309 — o servico depende da origem.
+     *
      * @param  list<array{order_line_id?: string, sub_item_id?: string}>  $orderLineList
      */
     public function getEligibleShippingServices(
@@ -893,12 +1064,14 @@ class FulfillmentMethods extends BaseMethods
         ?array $weight = null,
         ?array $dimension = null,
         array $orderLineList = [],
+        ?string $warehouseId = null,
     ): EligibleShippingServiceResponseDTO {
         $body = array_filter([
             'order_line_item_ids' => $orderLineItemIds !== [] ? array_values($orderLineItemIds) : null,
             'weight' => $weight,
             'dimension' => $dimension,
             'order_line_list' => $orderLineList !== [] ? array_values($orderLineList) : null,
+            'warehouse_id' => $warehouseId,
         ], static fn ($v) => $v !== null);
 
         $response = $this->makeRequest(

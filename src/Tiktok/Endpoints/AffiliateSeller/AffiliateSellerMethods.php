@@ -409,9 +409,22 @@ class AffiliateSellerMethods extends BaseMethods
      * `invalidProductIdList` — creators/produtos que NAO entraram. Rode
      * `checkTargetCollaborationConflicts` antes pra nao descobrir depois.
      *
+     * Amostra gratis (`free_sample_rule`, changelog 2026-11-12):
+     *   - `$sampleFulfillmentContentType`: NO_PREFERENCE (default da API
+     *     quando omitido) | SHOPPABLE_LIVE — conteudo exigido do creator pra
+     *     cumprir a amostra. Amostra tipo leilao tambem pode ser cumprida em
+     *     LIVE comum.
+     *   - `$useProductSampleSetting`: usa a configuracao de amostra do proprio
+     *     produto.
+     * Null = nao manda (comportamento antigo).
+     *
      * @param  array<int, array<string, mixed>>  $products  id + target_commission_rate (+ shop_ads_commission_rate)
      * @param  array<int, string>  $creatorUserOpenIds
      * @param  array<string, string>  $sellerContactInfo  email, phone_number, whatsapp, telegram, line
+     * @param  string|null  $preferredContentType  @deprecated A API passou a IGNORAR
+     *     `preferred_content_type`; o SDK nao envia mais. Use
+     *     `$sampleFulfillmentContentType`. Mantido so' por compatibilidade de
+     *     assinatura.
      */
     public function createTargetCollaboration(
         string $name,
@@ -424,8 +437,15 @@ class AffiliateSellerMethods extends BaseMethods
         ?string $message = null,
         ?string $preferredContentType = null,
         string $version = '202508',
+        ?string $sampleFulfillmentContentType = null,
+        ?bool $useProductSampleSetting = null,
     ): TargetCollaborationCreateResponseDTO {
         $this->assertTargetCollaborationSize($products, $creatorUserOpenIds);
+
+        if ($sampleFulfillmentContentType !== null
+            && ! in_array($sampleFulfillmentContentType, ['NO_PREFERENCE', 'SHOPPABLE_LIVE'], true)) {
+            throw new InvalidArgumentException("sample_fulfillment_content_type invalido: '{$sampleFulfillmentContentType}' (use NO_PREFERENCE ou SHOPPABLE_LIVE).");
+        }
 
         $body = array_filter([
             'name' => $name,
@@ -435,11 +455,14 @@ class AffiliateSellerMethods extends BaseMethods
             'products' => $products,
             'creator_user_open_ids' => array_values($creatorUserOpenIds),
             'seller_contact_info' => $sellerContactInfo,
-            'free_sample_rule' => [
-                'has_free_sample' => $hasFreeSample,
-                'is_sample_approval_exempt' => $isSampleApprovalExempt,
-            ],
-            'preferred_content_type' => $preferredContentType,
+            'free_sample_rule' => $this->freeSampleRule(
+                $hasFreeSample,
+                $isSampleApprovalExempt,
+                $sampleFulfillmentContentType,
+                $useProductSampleSetting,
+            ),
+            // `preferred_content_type` deixou de ser enviado: a API o ignora
+            // desde 202508/2026-11 (ver @deprecated no parametro).
         ], fn ($v) => $v !== null);
 
         $response = $this->makeRequest(
@@ -463,6 +486,10 @@ class AffiliateSellerMethods extends BaseMethods
      * Leia `updateFailed` mesmo com `code=0` — parte do update cai no chao em
      * silencio.
      *
+     * `$useProductSampleSetting` (null = nao manda) vai em `free_sample_rule`.
+     * O changelog de 2026-11-12 so' acrescenta ESTE campo ao update —
+     * `sample_fulfillment_content_type` e' documentado apenas no create.
+     *
      * @param  array<int, array<string, mixed>>  $products  id + commission_rate (+ target_ad_commission_rate)
      * @param  array<int, string>  $creatorUserOpenIds
      * @param  array<string, string>  $sellerContactInfo
@@ -477,6 +504,7 @@ class AffiliateSellerMethods extends BaseMethods
         bool $hasFreeSample = false,
         bool $isSampleApprovalExempt = false,
         string $version = '202508',
+        ?bool $useProductSampleSetting = null,
     ): TargetCollaborationUpdateResponseDTO {
         $this->assertTargetCollaborationSize($products, $creatorUserOpenIds);
 
@@ -490,10 +518,12 @@ class AffiliateSellerMethods extends BaseMethods
                 'products' => $products,
                 'creator_user_open_ids' => array_values($creatorUserOpenIds),
                 'seller_contact_info' => $sellerContactInfo,
-                'free_sample_rule' => [
-                    'has_free_sample' => $hasFreeSample,
-                    'is_sample_approval_exempt' => $isSampleApprovalExempt,
-                ],
+                'free_sample_rule' => $this->freeSampleRule(
+                    $hasFreeSample,
+                    $isSampleApprovalExempt,
+                    null,
+                    $useProductSampleSetting,
+                ),
             ],
         );
 
@@ -1268,6 +1298,146 @@ class AffiliateSellerMethods extends BaseMethods
     }
 
     // ─────────────────────────────────────────────────────────────────────
+    // Partner Campaign do lado do SELLER (v202611)
+    //
+    // Campanha de AGENCIA (parceiro) em que o vendedor inscreve produtos —
+    // antes so' pelo Affiliate Center. Lancado pro Black Friday Creator
+    // Acceleration Program (US). Usa a autorizacao do SELLER, nao da agencia.
+    //
+    // O guia de integracao nao publica os schemas de request/response (manda
+    // ver a API Reference), entao devolvemos o `data` CRU e os filtros/corpo
+    // vao como array — sem DTO pra nao inventar campo.
+    //
+    // Comissao em centesimos de % (1000 = 10%), como no resto do grupo.
+    // Nao ha' webhook de status nem como retirar inscricao PENDING por API.
+    // ─────────────────────────────────────────────────────────────────────
+
+    /**
+     * Campanhas de parceiro visiveis pra loja —
+     * `GET /affiliate_seller/202611/partner_campaigns`.
+     *
+     * Visivel nao quer dizer elegivel: a inscricao ainda pode ser recusada.
+     * Mantenha filtros e page_size iguais entre paginas.
+     *
+     * @param  array<string, mixed>  $filters  participacao, status online, busca... (ver API Reference)
+     * @return array<string, mixed>
+     */
+    public function searchPartnerCampaigns(
+        array $filters = [],
+        int $pageSize = 20,
+        string $pageToken = '',
+        string $version = '202611',
+    ): array {
+        $response = $this->makeRequest(
+            HttpMethod::GET,
+            "/affiliate_seller/{$version}/partner_campaigns",
+            array_merge($filters, $this->pagedQuery($pageSize, $pageToken)),
+        );
+
+        return $response['data'] ?? [];
+    }
+
+    /**
+     * Detalhe da campanha (periodo de inscricao, vigencia, exigencia de
+     * comissao) — `GET /affiliate_seller/202611/partner_campaigns/{campaign_id}`.
+     *
+     * Nao cobre toda regra de loja/produto: a inscricao pode falhar mesmo
+     * cumprindo o que vem aqui.
+     *
+     * @return array<string, mixed>
+     */
+    public function getPartnerCampaign(string $campaignId, string $version = '202611'): array
+    {
+        $response = $this->makeRequest(
+            HttpMethod::GET,
+            "/affiliate_seller/{$version}/partner_campaigns/".rawurlencode($campaignId),
+        );
+
+        return $response['data'] ?? [];
+    }
+
+    /**
+     * Produtos candidatos a uma campanha —
+     * `GET /affiliate_seller/202611/partner_campaigns/{campaign_id}/candidate_products`.
+     *
+     * Estar na lista nao garante que o produto cumpre todos os requisitos.
+     *
+     * @param  array<string, mixed>  $filters
+     * @return array<string, mixed>
+     */
+    public function getPartnerCampaignCandidateProducts(
+        string $campaignId,
+        array $filters = [],
+        int $pageSize = 20,
+        string $pageToken = '',
+        string $version = '202611',
+    ): array {
+        $response = $this->makeRequest(
+            HttpMethod::GET,
+            "/affiliate_seller/{$version}/partner_campaigns/".rawurlencode($campaignId).'/candidate_products',
+            array_merge($filters, $this->pagedQuery($pageSize, $pageToken)),
+        );
+
+        return $response['data'] ?? [];
+    }
+
+    /**
+     * Inscreve produtos (em lote) numa campanha de parceiro —
+     * `POST /affiliate_seller/202611/partner_campaigns/{campaign_id}/products`.
+     *
+     * O corpo leva os produtos com a comissao (centesimos de %: 1500 = 15%,
+     * tem de cumprir a exigencia da campanha) e a cota de amostra; o formato
+     * exato esta' na API Reference, por isso vai cru.
+     *
+     * SUCESSO NAO E' APROVACAO: o produto ainda passa pela revisao da agencia.
+     * Confira o desfecho por `getPartnerCampaignRegisteredProducts`.
+     *
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>
+     */
+    public function registerPartnerCampaignProducts(
+        string $campaignId,
+        array $payload,
+        string $version = '202611',
+    ): array {
+        $response = $this->makeRequest(
+            HttpMethod::POST,
+            "/affiliate_seller/{$version}/partner_campaigns/".rawurlencode($campaignId).'/products',
+            [],
+            $payload,
+        );
+
+        return $response['data'] ?? [];
+    }
+
+    /**
+     * Inscricoes feitas numa campanha, com status —
+     * `GET /affiliate_seller/202611/partner_campaigns/{campaign_id}/products`.
+     *
+     * Mesmo path do registro, verbo GET. Inscricao "fechada" nao quer dizer
+     * que o vendedor desistiu, e o status pode nao refletir toda transicao em
+     * tempo real.
+     *
+     * @param  array<string, mixed>  $filters  status...
+     * @return array<string, mixed>
+     */
+    public function getPartnerCampaignRegisteredProducts(
+        string $campaignId,
+        array $filters = [],
+        int $pageSize = 20,
+        string $pageToken = '',
+        string $version = '202611',
+    ): array {
+        $response = $this->makeRequest(
+            HttpMethod::GET,
+            "/affiliate_seller/{$version}/partner_campaigns/".rawurlencode($campaignId).'/products',
+            array_merge($filters, $this->pagedQuery($pageSize, $pageToken)),
+        );
+
+        return $response['data'] ?? [];
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
     // Internos
     // ─────────────────────────────────────────────────────────────────────
 
@@ -1285,6 +1455,26 @@ class AffiliateSellerMethods extends BaseMethods
         }
 
         return $query;
+    }
+
+    /**
+     * Monta o `free_sample_rule` do convite dirigido. Os campos novos so' entram
+     * quando informados — omitir mantem o payload identico ao de antes.
+     *
+     * @return array<string, mixed>
+     */
+    private function freeSampleRule(
+        bool $hasFreeSample,
+        bool $isSampleApprovalExempt,
+        ?string $sampleFulfillmentContentType,
+        ?bool $useProductSampleSetting,
+    ): array {
+        return array_filter([
+            'has_free_sample' => $hasFreeSample,
+            'is_sample_approval_exempt' => $isSampleApprovalExempt,
+            'sample_fulfillment_content_type' => $sampleFulfillmentContentType,
+            'use_product_sample_setting' => $useProductSampleSetting,
+        ], fn ($v) => $v !== null);
     }
 
     /**

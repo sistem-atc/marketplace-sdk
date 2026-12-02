@@ -79,5 +79,11 @@ final class ProductResponseDTO implements DTOInterface
         public readonly ?array $certifications = null,
         #[ArrayOf(Image::class)]
         public readonly ?array $mainImages = null,
+        /**
+         * Deep link da pagina do produto no app do TikTok (`detail_url`). OPT-IN:
+         * so' vem quando o get() pede `GET_PRODUCT_DETAIL_URL` em query_options —
+         * null nos demais casos. Dinamico: nao guardar.
+         */
+        public readonly ?string $detailUrl = null,
     ) {}
 }

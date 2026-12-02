@@ -687,4 +687,113 @@ class AnalyticsMethods extends BaseMethods
             $response['data']['videos'] ?? [],
         )];
     }
+
+    // ------------------------------------------------------------------
+    // AI Report (v202611) — consulta livre de desempenho da loja: o
+    // integrador escolhe metricas (pay_amt = GMV, trafego...), dimensoes de
+    // agrupamento (data, produto, content_type...), granularidade e filtros.
+    // Todos read-only, prefixo /analytics/202611/ai_report.
+    //
+    // FLUXO: catalog -> (rules / dimension_options / campaigns, se precisar)
+    // -> query_config/validate -> data/query. Os schemas de request/response
+    // ficam no guia do TikTok (fora do changelog), entao devolvemos o `data`
+    // CRU — sem DTO pra nao inventar campo.
+    // ------------------------------------------------------------------
+
+    /**
+     * Catalogo do AI Report: metricas, dimensoes, granularidades de tempo e
+     * campos de detalhe disponiveis. Ponto de partida pra montar a consulta.
+     *
+     * @param  array<string, mixed>  $query
+     * @return array<string, mixed>
+     */
+    public function getAiReportCatalog(array $query = [], string $version = '202611'): array
+    {
+        $response = $this->makeRequest(HttpMethod::GET, "/analytics/{$version}/ai_report/catalog", $query);
+
+        return $response['data'] ?? [];
+    }
+
+    /**
+     * Regras do AI Report: combinacoes de campos compativeis, exclusoes e
+     * limites de intervalo de datas — pra filtrar escolhas na tela ou checar
+     * a configuracao localmente antes do validate.
+     *
+     * @param  array<string, mixed>  $query
+     * @return array<string, mixed>
+     */
+    public function getAiReportRules(array $query = [], string $version = '202611'): array
+    {
+        $response = $this->makeRequest(HttpMethod::GET, "/analytics/{$version}/ai_report/rules", $query);
+
+        return $response['data'] ?? [];
+    }
+
+    /**
+     * Busca valores de filtro (produtos, SKUs, creators, videos, salas de
+     * LIVE) pra usar como filtro de dimensao na consulta.
+     *
+     * @param  array<string, mixed>  $body
+     * @param  array<string, mixed>  $query  paginacao, se a rota pedir na query
+     * @return array<string, mixed>
+     */
+    public function searchAiReportDimensionOptions(array $body, array $query = [], string $version = '202611'): array
+    {
+        $response = $this->makeRequest(HttpMethod::POST, "/analytics/{$version}/ai_report/dimension_options/search", $query, $body);
+
+        return $response['data'] ?? [];
+    }
+
+    /**
+     * Campanhas que COMECARAM no ano corrente da loja, com inicio/fim no fuso
+     * LOCAL da loja (nao UTC) — pra achar o intervalo de datas de uma campanha.
+     *
+     * @param  array<string, mixed>  $query
+     * @return array<string, mixed>
+     */
+    public function getAiReportCampaigns(array $query = [], string $version = '202611'): array
+    {
+        $response = $this->makeRequest(HttpMethod::GET, "/analytics/{$version}/ai_report/campaigns", $query);
+
+        return $response['data'] ?? [];
+    }
+
+    /**
+     * Valida a configuracao COMPLETA da consulta e explica por que uma
+     * combinacao nao e' suportada.
+     *
+     * DOIS NIVEIS DE ERRO: `code` != 0 (parametro faltando/invalido) vira
+     * excecao no BaseMethods; ja' `code = 0` com `is_valid = false` NAO e'
+     * excecao — leia `reason_code` no retorno, ajuste e valide de novo. So'
+     * chame `queryAiReportData` com `is_valid = true`.
+     *
+     * @param  array<string, mixed>  $config  metricas, dimensoes, datas, granularidade, filtros
+     * @return array<string, mixed> data cru (is_valid, reason_code...)
+     */
+    public function validateAiReportQueryConfig(array $config, string $version = '202611'): array
+    {
+        $response = $this->makeRequest(HttpMethod::POST, "/analytics/{$version}/ai_report/query_config/validate", [], $config);
+
+        return $response['data'] ?? [];
+    }
+
+    /**
+     * Executa a consulta: devolve definicao das colunas e as linhas. Case
+     * cada celula com a coluna pelo `code` (nao pela posicao).
+     *
+     * PAGINACAO: com `next_page_token` nao vazio, repita a MESMA
+     * configuracao e o MESMO page_size passando o token como `page_token`.
+     * O changelog nao diz se `page_token` vai no corpo ou na query; mande-o
+     * junto do `$config` (corpo) ou em `$query`, conforme a referencia da rota.
+     *
+     * @param  array<string, mixed>  $config  a mesma que passou no validate
+     * @param  array<string, mixed>  $query
+     * @return array<string, mixed>
+     */
+    public function queryAiReportData(array $config, array $query = [], string $version = '202611'): array
+    {
+        $response = $this->makeRequest(HttpMethod::POST, "/analytics/{$version}/ai_report/data/query", $query, $config);
+
+        return $response['data'] ?? [];
+    }
 }

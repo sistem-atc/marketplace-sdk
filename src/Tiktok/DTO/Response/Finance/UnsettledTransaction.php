@@ -57,5 +57,11 @@ final class UnsettledTransaction implements DTOInterface
         public readonly ?UnsettledShippingCostBreakdown $shippingCostBreakdown = null,
         public readonly ?string $estFeeTaxAmount = null,
         public readonly ?UnsettledFeeTaxBreakdown $feeTaxBreakdown = null,
+        /**
+         * Taxa Smart Shipping (PL, Fee ID 428). A doc da' o mesmo nome do
+         * extrato liquidado — SEM o prefixo `est_` dos demais campos daqui.
+         * STRING pelo mesmo motivo do StatementTransaction.
+         */
+        public readonly ?string $smartShippingFeeAmount = null,
     ) {}
 }
