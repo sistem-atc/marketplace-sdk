@@ -72,7 +72,12 @@ class GlobalProductMethods extends BaseMethods
         return $this->get('get_global_item_limit', ['category_id' => $categoryId]);
     }
 
-    /** @param array<string,mixed> $data category_id, global_item_name, description, original_price, normal_stock, weight, image… */
+    /**
+     * @param array<string,mixed> $data category_id, global_item_name, description, original_price, normal_stock, weight, image…
+     *
+     * `condition` (NEW|USED) obrigatorio pra item que vai ao BR desde
+     * 17/08/2026 (anuncio 1528) — ausente/vazio e' recusado.
+     */
     public function addGlobalItem(array $data): array
     {
         return $this->post('add_global_item', $data);

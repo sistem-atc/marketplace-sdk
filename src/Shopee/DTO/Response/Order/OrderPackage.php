@@ -23,6 +23,9 @@ final class OrderPackage implements DTOInterface
         public readonly ?string $packageNumber = null,
         public readonly ?string $logisticsStatus = null,
         public readonly ?int $logisticsChannelId = null,
+        // Fonte confiável da transportadora no BR: traz o service_code
+        // ("Logística do vendedor - 3994"), que o campo da raiz do pedido
+        // perdeu (anuncio 1446).
         public readonly ?string $shippingCarrier = null,
         public readonly ?bool $allowSelfDesignAwb = null,
         public readonly ?int $parcelChargeableWeightGram = null,

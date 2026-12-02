@@ -37,6 +37,17 @@ class OrderMethods extends BaseMethods
      *
      * edt_from/edt_to/prescription_images/prescription_check_status ficaram de
      * fora: a Shopee BR nunca os devolve (verificado ao vivo em 2026-07-17).
+     *
+     * `package_list` NAO PODE SAIR: desde jul/2026 (anuncio 1446) o
+     * `shipping_carrier` da raiz perdeu o service_code no BR, e a Shopee manda
+     * ler `package_list[].shipping_carrier`. `invoice_data` traz tambem
+     * `status`/`pending_reason` (anuncio 1521) — objeto pedido inteiro.
+     *
+     * can_full_cancel_order, can_partial_cancel_order,
+     * buyer_preference_for_partial_cancellation e affiliate_sample_type NAO
+     * constam na lista documentada de response_optional_fields: sao campos
+     * base da resposta e nao entram aqui (mandar nome fora da lista arrisca
+     * error_param). Os *_qty por linha vem dentro de `item_list`.
      */
     private const DETAIL_FIELDS = [
         'order_status',
@@ -152,25 +163,73 @@ class OrderMethods extends BaseMethods
      * Assincrono: pergunte o status em getFbsInvoicesResult().
      *
      * ENVELOPE ATIPICO: result_list vem na RAIZ, nao em `response`.
+     *
+     * start/end: datas no formato YYYYMMDD (int, ex.: 20261130).
+     *
+     * CNPJ OBRIGATORIO desde 30/11/2026 (anuncios 1625/1629): sem ele a
+     * Shopee recusa a chamada. Um CNPJ por request, de uma filial cadastrada
+     * do vendedor, no formato `12.345.678/0001-95` — vai como
+     * `batch_download.cnpj`. Aqui aceita-se tambem so' os 14 digitos (o SDK
+     * formata). Vendedor com N filiais FBS = N chamadas. O parametro ficou
+     * opcional so' por retrocompatibilidade da assinatura; omitir = erro da API.
+     *
+     * document_type (1 por request; 7 gera um request_id por tipo):
+     *   1 REMESSA, 2 RETURN, 3 SYMBOLIC_RETURN, 4 SALE, 5 ENTRADA,
+     *   6 SYMBOLIC_REMESSA, 7 ALL, e desde 30/11/2026: 8 EXPORT,
+     *   9 CANCELLATION, 10 EXPORT_DEVOLUCAO, 11 TRANSFER, 12 TRANSFER_REMESSA,
+     *   13 REVERSE_TRANSFER. Com 7 (ALL) a lista de request_id passa a cobrir
+     *   os tipos novos tambem — nao assuma mais "6 request_ids na ordem 1..6".
+     *
+     * file_type: 1 xml, 2 pdf, 3 ambos.
+     * document_status: 1 autorizadas, 2 canceladas, 3 inutilizadas (novo em
+     * 30/11/2026; inutilizadas SO' vem pedindo 3 explicitamente). Sem o
+     * parametro a Shopee devolve autorizadas + canceladas — este metodo manda
+     * 1 por default (retrocompat).
      */
-    public function generateFbsInvoices(int $start, int $end, int $documentType = 7, int $fileType = 1, int $documentStatus = 1): FbsRequestListResponseDTO
-    {
+    public function generateFbsInvoices(
+        int $start,
+        int $end,
+        int $documentType = 7,
+        int $fileType = 1,
+        int $documentStatus = 1,
+        ?string $cnpj = null,
+    ): FbsRequestListResponseDTO {
+        $batch = [
+            'start' => $start,
+            'end' => $end,
+            'document_type' => $documentType,
+            'file_type' => $fileType,
+            'document_status' => $documentStatus,
+        ];
+        if ($cnpj !== null && $cnpj !== '') $batch['cnpj'] = self::formatCnpj($cnpj);
+
         $response = $this->makeRequest(HttpMethod::POST, '/api/v2/order/generate_fbs_invoices', [], [
-            'batch_download' => [
-                'start' => $start,
-                'end' => $end,
-                'document_type' => $documentType,
-                'file_type' => $fileType,
-                'document_status' => $documentStatus,
-            ],
+            'batch_download' => $batch,
         ]);
 
         return FbsRequestListResponseDTO::fromArray($response);
     }
 
     /**
+     * CNPJ no formato exigido pelo generate_fbs_invoices (12.345.678/0001-95).
+     * 14 digitos (com ou sem mascara) sao formatados; qualquer outra coisa
+     * vai como veio — a Shopee responde o erro.
+     */
+    public static function formatCnpj(string $cnpj): string
+    {
+        $digits = preg_replace('/\D/', '', $cnpj) ?? '';
+        if (strlen($digits) !== 14) return trim($cnpj);
+
+        return substr($digits, 0, 2).'.'.substr($digits, 2, 3).'.'.substr($digits, 5, 3)
+            .'/'.substr($digits, 8, 4).'-'.substr($digits, 12, 2);
+    }
+
+    /**
      * Status das tarefas: ->resultList[]->status = AVAILABLE|PROCESSING|ERROR.
      * ENVELOPE ATIPICO: result_list vem na RAIZ, nao em `response`.
+     *
+     * ->resultList[]->fileName segue, desde 30/11/2026, o padrao
+     * `{CNPJ}FULLInvoiceXML{index_file}.zip` (anuncios 1625/1629).
      */
     public function getFbsInvoicesResult(array $requestIds): FbsRequestListResponseDTO
     {
@@ -219,6 +278,13 @@ class OrderMethods extends BaseMethods
      * partial_cancel_item_list (item_id, model_id, order_item_id,
      * promotion_group_id, model_quantity). Estime antes em getEstimateCancelValue().
      *
+     * Cancelamento PARCIAL (anuncio 1603): so' por falta de estoque
+     * (OUT_OF_STOCK) e, no BR, so' em canais Turbo. Confira antes no
+     * get_order_detail/get_package_detail: can_partial_cancel_order=true e
+     * buyer_preference_for_partial_cancellation=0 (comprador aceita receber o
+     * restante). order_item_id/promotion_group_id sao exigidos pra itens de
+     * add-on/bundle deal (promotion_group_id 0 fora de promocao).
+     *
      * @param list<array{item_id:int,model_id:int}>|null $itemList
      * @param list<array<string,int>>|null $partialCancelItemList
      */
@@ -232,7 +298,10 @@ class OrderMethods extends BaseMethods
     }
 
     /**
-     * Simula o valor de estorno de um cancelamento parcial antes de executar.
+     * Simula o valor de estorno de um cancelamento parcial antes de executar
+     * (anuncio 1603). Mesma shape de partial_cancel_item_list do cancelOrder().
+     * Devolve response.cancel_value_price — STRING decimal (o campo se chamava
+     * cancel_value ate' 25/06/2026).
      *
      * @param list<array<string,int>> $partialCancelItemList
      */
@@ -289,6 +358,12 @@ class OrderMethods extends BaseMethods
     /**
      * Sobe a NF do pedido (multipart, ate 1MB). file_type 1=pdf 2=jpeg
      * 3=png 4=xml. Resposta sem `response` (so error/message/request_id).
+     *
+     * indPres (anuncio 1654, vale a partir de 18/01/2027): se o XML da NF-e
+     * trouxer `ide/indPres`, ele TEM que ser 2 (nao presencial, internet) ou 9
+     * (nao presencial, outros). Qualquer outro valor (ex.: 1 = presencial) e'
+     * rejeitado pela OpenAPI com error_param antes de ir a' SEFAZ. indPres
+     * ausente passa. Corrija no emissor e reenvie.
      */
     public function uploadInvoiceDoc(string $orderSn, int $fileType, string $contents, string $filename): array
     {
@@ -397,6 +472,16 @@ class OrderMethods extends BaseMethods
     /**
      * Detalhe de ate 50 pacotes (response.package_list[]). Lista vai como
      * string separada por virgula.
+     *
+     * Campos BR relevantes por pacote:
+     *  - invoice_pending{status, pending_reason} (anuncio 1521): status
+     *    `pending` = nota faltando/invalida (ex.: rejeitada pela SEFAZ) e o
+     *    envio fica BLOQUEADO (ship_order devolve error_pending_invoice);
+     *    `valid` = liberado. O anuncio 1511 descreveu invoice_pending como
+     *    string; a doc vigente (e o 1521) e' objeto — trate os dois.
+     *  - can_full_cancel_order, can_partial_cancel_order,
+     *    buyer_preference_for_partial_cancellation (anuncio 1603).
+     *  - shipping_carrier com service_code.
      *
      * @param list<string> $packageNumberList
      */

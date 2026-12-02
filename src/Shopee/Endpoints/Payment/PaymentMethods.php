@@ -31,6 +31,15 @@ class PaymentMethods extends BaseMethods
      *
      * ->orderIncome->escrowAmount = liquido que a Shopee paga;
      * ->buyerPaymentInfo->buyerTotalAmount = o que o comprador pagou.
+     *
+     * Campos novos de 2026 (todos vem 0 quando nao se aplicam):
+     *  - orderIncome->payPerSale: taxa de Ads Pay Per Sale, JA DEDUZIDA do
+     *    escrowAmount (anuncio 1575) — conciliacao precisa trata-la como taxa;
+     *  - orderIncome->voucherFromExternalParty: voucher bancado por terceiro
+     *    (anuncio 1511);
+     *  - buyerPaymentInfo->adsVoucherDiscount: Ads Smart Voucher (anuncio 1450).
+     * items[].activityId e items[].promotionList[].promotionId sao uint64:
+     * int quando cabe, string exata acima de PHP_INT_MAX.
      */
     public function getEscrowDetail(string $orderSn): EscrowDetailResponseDTO
     {
@@ -45,6 +54,10 @@ class PaymentMethods extends BaseMethods
      *
      * GET com lista separada por vírgula. A resposta vem como LISTA no
      * `response` (não objeto): cada item tem `escrow_detail{order_sn, order_income…}`.
+     * Array CRU (sem DTO): os campos novos (order_income.pay_per_sale,
+     * order_income.voucher_from_external_party, buyer_payment_info.
+     * ads_voucher_discount) passam direto; activity_id/promotion_id grandes
+     * (uint64) chegam como string — ver getEscrowDetail().
      *
      * @param  list<string>  $orderSnList
      * @return list<array<string, mixed>>  itens crus: [['escrow_detail' => [...]], ...]

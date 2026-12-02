@@ -26,6 +26,13 @@ class LogisticsMethods extends BaseMethods
         );
     }
 
+    /**
+     * @deprecated Fluxo antigo de etiqueta. A Shopee publicou (anuncio 1587,
+     *             out/2026) o fluxo por JOB assincrono que o substitui:
+     *             createShippingDocumentJob() -> getShippingDocumentJobStatus()
+     *             -> downloadShippingDocumentJob(). O anuncio nao informa data
+     *             de desligamento; migre antes que ela saia.
+     */
     public function createShippingDocument(array $orderList, string $documentType = 'NORMAL_AIR_WAYBILL'): array
     {
         $orderList = array_map(function (array $o) use ($documentType) {
@@ -36,7 +43,11 @@ class LogisticsMethods extends BaseMethods
         return $response['response']['result_list'] ?? [];
     }
 
-    /** @return list<ShippingDocumentResult> */
+    /**
+     * @deprecated Substituido por getShippingDocumentJobStatus() (anuncio 1587).
+     *
+     * @return list<ShippingDocumentResult>
+     */
     public function getShippingDocumentResult(array $orderList): array
     {
         $response = $this->makeRequest(HttpMethod::POST, '/api/v2/logistics/get_shipping_document_result', [], ['order_list' => array_values($orderList)]);
@@ -47,6 +58,9 @@ class LogisticsMethods extends BaseMethods
         );
     }
 
+    /**
+     * @deprecated Substituido por downloadShippingDocumentJob() (anuncio 1587).
+     */
     public function downloadShippingDocument(array $orderList, string $documentType = 'NORMAL_AIR_WAYBILL'): string
     {
         $orderList = array_map(function (array $o) use ($documentType) {
@@ -117,6 +131,16 @@ class LogisticsMethods extends BaseMethods
      * @param array<string,mixed>|null $dropoff
      * @param array<string,mixed>|null $nonIntegrated
      */
+    /**
+     * Programa o envio de UM pedido/pacote.
+     *
+     * BR — NF PENDENTE (anuncio 1521, vigente 29/07/2026): se o
+     * invoice_data.status do pedido (ou invoice_pending.status do pacote)
+     * estiver `pending`, a Shopee recusa com `error_pending_invoice` (na doc:
+     * `logistics.lack_of_invoice_data`). Vira ShopeeRequestException —
+     * teste com ->isPendingInvoice() e pause a automacao ate a nota ficar
+     * `valid` em vez de re-tentar.
+     */
     public function shipOrder(
         string $orderSn,
         ?string $packageNumber = null,
@@ -136,6 +160,11 @@ class LogisticsMethods extends BaseMethods
     /**
      * Despacho em lote (ate 50 pacotes, MESMO metodo pickup/dropoff pra todos).
      * Devolve response.result_list[] com sucesso/erro por pacote.
+     *
+     * Pacote com NF pendente (anuncio 1521) volta com fail_error
+     * `error_pending_invoice` NA LINHA — sem excecao, a menos que todos
+     * falhem (common.batch_api_all_failed). Use
+     * ShopeeRequestException::isPendingInvoiceError($linha['fail_error']).
      *
      * @param list<array{order_sn:string,package_number?:string}> $orderList
      * @param array<string,mixed>|null $pickup
@@ -301,26 +330,47 @@ class LogisticsMethods extends BaseMethods
     }
 
     /**
-     * Cria job assincrono de etiquetas THERMAL_UNPACKAGED_LABEL. Passe OU
-     * packageList (ate 600 package_number) OU unpackagedSkuRequests — nunca
-     * os dois. Devolve response.job_id; acompanhe em getShippingDocumentJobStatus().
+     * Cria o job assincrono de documento de envio (etiqueta). E' o fluxo NOVO
+     * que substitui create_shipping_document/get_shipping_document_result/
+     * download_shipping_document (anuncio 1587, out/2026):
+     *   1. createShippingDocumentJob()     -> response.job_id
+     *   2. getShippingDocumentJobStatus()  -> PROCESSING|READY|EXPIRED|FAILED
+     *   3. downloadShippingDocumentJob()   -> PDF
+     *
+     * shipping_document_type: NORMAL_AIR_WAYBILL, THERMAL_AIR_WAYBILL,
+     * NORMAL_JOB_AIR_WAYBILL, THERMAL_JOB_AIR_WAYBILL, THERMAL_UNPACKAGED_LABEL
+     * (o default THERMAL_UNPACKAGED_LABEL ficou por retrocompatibilidade —
+     * pra etiqueta de pacote comum passe o tipo explicitamente).
+     *
+     * Informe UMA das listas (nunca mais de uma): packageList (package_number,
+     * ate 600), unpackagedSkuRequests ou bookingSnList (booking_sn, ate 600).
+     * Note que o fluxo novo e' por PACKAGE_NUMBER, nao por order_sn como o
+     * antigo. Pacotes de canais diferentes no mesmo job dao
+     * logistics.different_shipping_channels. A resposta traz success_id_list
+     * e fail_list[{id, fail_error, fail_message}].
      *
      * @param list<string>|null $packageList
      * @param list<array{unpackaged_sku_id:string,quantity:int}>|null $unpackagedSkuRequests
+     * @param list<string>|null $bookingSnList
      */
     public function createShippingDocumentJob(
         string $shippingDocumentType = 'THERMAL_UNPACKAGED_LABEL',
         ?array $packageList = null,
         ?array $unpackagedSkuRequests = null,
+        ?array $bookingSnList = null,
     ): array {
         $body = ['shipping_document_type' => $shippingDocumentType];
         if ($packageList !== null) $body['package_list'] = array_values($packageList);
         if ($unpackagedSkuRequests !== null) $body['unpackaged_sku_requests'] = array_values($unpackagedSkuRequests);
+        if ($bookingSnList !== null) $body['booking_sn'] = array_values($bookingSnList);
 
         return $this->makeRequest(HttpMethod::POST, '/api/v2/logistics/create_shipping_document_job', [], $body);
     }
 
-    /** Status do job (response.job_status: PROCESSING|READY|FAILED...). */
+    /**
+     * Status do job: response.job_status = PROCESSING | READY | EXPIRED |
+     * FAILED, e response.job_name (nome do arquivo gerado).
+     */
     public function getShippingDocumentJobStatus(string $jobId): array
     {
         return $this->makeRequest(HttpMethod::POST, '/api/v2/logistics/get_shipping_document_job_status', [], ['job_id' => $jobId]);
@@ -328,7 +378,10 @@ class LogisticsMethods extends BaseMethods
 
     /**
      * Baixa o PDF gerado pelo job (binario). So chame com job READY — antes
-     * disso a Shopee responde JSON de erro, que vira ShopeeRequestException.
+     * disso a Shopee responde JSON de erro, que vira ShopeeRequestException
+     * (logistics.download_later = ainda processando; logistics.sd_file_expired
+     * = arquivo expirou, crie outro job; logistics.sd_job_print_failed = algum
+     * pacote falhou, recrie o job).
      */
     public function downloadShippingDocumentJob(string $jobId): string
     {

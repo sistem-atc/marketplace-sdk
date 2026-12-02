@@ -8,6 +8,7 @@ use SistemAtc\Marketplaces\Common\Attributes\ArrayOf;
 use SistemAtc\Marketplaces\Common\Traits\AutoHydrate;
 use SistemAtc\Marketplaces\Common\Traits\CastToArray;
 use SistemAtc\Marketplaces\Contracts\DTOInterface;
+use SistemAtc\Marketplaces\Shopee\Support\Uint64;
 
 /**
  * Variação de um anúncio (`response.model[]` do get_model_list).
@@ -24,7 +25,9 @@ use SistemAtc\Marketplaces\Contracts\DTOInterface;
  */
 final class Model implements DTOInterface
 {
-    use AutoHydrate;
+    use AutoHydrate {
+        fromArray as private autoHydrate;
+    }
     use CastToArray;
 
     public function __construct(
@@ -42,7 +45,20 @@ final class Model implements DTOInterface
         public readonly ?string $weight = null,
         public readonly ?string $gtinCode = null,
         public readonly ?bool $hasPromotion = null,
-        public readonly ?int $promotionId = null,
+        // uint64 na Shopee: int quando cabe, string exata quando passa de
+        // PHP_INT_MAX (ver Support\Uint64).
+        public readonly int|string|null $promotionId = null,
         public readonly ?bool $isFulfillmentByShopee = null,
+        // Vinculo com o Produto Padrao Shopee (anuncio 1572, vigente 24/09/2026):
+        // SSP = produto padrao; CSSP = o mesmo no nivel do modelo/pais. Vem
+        // preenchido so' quando o modelo foi vinculado (link_item_to_ssp).
+        public readonly ?int $sspId = null,
+        public readonly ?int $csspId = null,
     ) {}
+
+    /** @param array<string, mixed> $data */
+    public static function fromArray(array $data): static
+    {
+        return self::autoHydrate(Uint64::normalizeKeys($data, ['promotion_id']));
+    }
 }

@@ -139,5 +139,12 @@ final class OrderIncome implements DTOInterface
         public readonly ?array $orderAdjustment = null,
         #[ArrayOf(TenureInfo::class)]
         public readonly ?array $tenureInfoList = null,
+        // Voucher bancado por TERCEIRO (cofund; anuncio 1511). Vem 0 quando
+        // nao ha'; so' exibido pra loja nao-CB/SIP afiliada.
+        public readonly ?float $voucherFromExternalParty = null,
+        // Taxa de Ads "Pay Per Sale" (CPS; anuncio 1575, vigente out/2026):
+        // vendas atribuidas a anuncios / ROI alvo, JA DEDUZIDA do escrowAmount.
+        // Vem 0 quando nao ha'. Pode mudar apos devolucao/cancelamento.
+        public readonly ?float $payPerSale = null,
     ) {}
 }

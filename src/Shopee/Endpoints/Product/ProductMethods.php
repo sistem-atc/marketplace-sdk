@@ -143,6 +143,12 @@ class ProductMethods extends BaseMethods
      * @param  array<int, int>  $itemIds
      * @return array<string, mixed> response{success_list[], failure_list[]}
      */
+    /**
+     * Promocoes ativas dos itens. success_list[].promotion[].promotion_id e'
+     * uint64 desde 31/07/2026 (anuncio 1511): acima de PHP_INT_MAX chega como
+     * STRING exata (o BaseMethods decodifica com JSON_BIGINT_AS_STRING) —
+     * nao faca cast pra int.
+     */
     public function getItemPromotion(array $itemIds): array
     {
         $response = $this->makeRequest(HttpMethod::GET, '/api/v2/product/get_item_promotion', [
@@ -199,6 +205,14 @@ class ProductMethods extends BaseMethods
      * pela Shopee. No Brasil `tax_info` (ncm, cfop, csosn/icms_cst, origin...)
      * e' exigido pra emitir nota.
      *
+     * `condition` OBRIGATORIO no BR (local e CB) desde 17/08/2026 (anuncio
+     * 1528): NEW ou USED (case-insensitive). Ausente/vazio = "Item condition is
+     * required"; outro valor = "Invalid condition value". Em outros paises,
+     * omitido continua virando New.
+     *
+     * Vinculo com Produto Padrao Shopee (anuncio 1572): o payload aceita os
+     * campos de SSP/CSSP (ssp_id + cssp_id) ao criar — ver searchSspList().
+     *
      * POST /api/v2/product/add_item
      *
      * @param  array<string, mixed>  $payload  corpo completo conforme catalogo
@@ -215,6 +229,10 @@ class ProductMethods extends BaseMethods
      * Altera campos de um anuncio. Campos omitidos sao mantidos; listas
      * (wholesale, video_upload_id) enviadas vazias APAGAM. Preco/estoque NAO
      * passam aqui (usar updatePrice/updateStock).
+     *
+     * BR (anuncio 1528, 17/08/2026): `condition` (NEW|USED) e' validado TAMBEM
+     * no update — mande sempre, mesmo que nao esteja mudando; sem ele a
+     * Shopee recusa com "Item condition is required".
      *
      * POST /api/v2/product/update_item
      *
@@ -886,6 +904,8 @@ class ProductMethods extends BaseMethods
 
     /**
      * Cria ate 100 anuncios em LOTE (mesmo payload do addItem por item). task_type 4.
+     * Mesmas regras do addItem: `condition` obrigatorio no BR em cada item;
+     * aceita os campos de vinculo SSP/CSSP (anuncio 1572).
      *
      * POST /api/v2/product/batch_add_item
      *
@@ -917,5 +937,108 @@ class ProductMethods extends BaseMethods
         ]);
 
         return $response['response'] ?? [];
+    }
+
+    // -----------------------------------------------------------------------
+    // Produto Padrao Shopee — SSP / CSSP (anuncio 1572, vigente 24/09/2026).
+    //
+    // SSP = produto padronizado pela Shopee (titulo, imagens, categoria,
+    // marca, atributos); CSSP = o mesmo no nivel do modelo/pais. So' SSP/CSSP
+    // ACTIVE podem ser vinculados. Vincular NAO sobrescreve categoria,
+    // atributos nem variacoes ja' cadastradas. Resultados assincronos
+    // (validacao, vinculo automatico, desvinculo) chegam pelo push
+    // v2.ssp_update_push — pode repetir: deduplique por event_id.
+    //
+    // As APIs ANTIGAS de SSP (get_ssp_list, get_ssp_info, add_ssp_item,
+    // link_ssp, unlink_ssp) foram desligadas em 18/06/2026 e ja' nem constam
+    // na doc — nunca existiram neste SDK; use as de baixo.
+    // -----------------------------------------------------------------------
+
+    /**
+     * Busca SSPs por titulo (>= 3 caracteres) ou por imagem (image_id do
+     * media_space). Com imagem, o titulo e' ignorado. Ate 50 resultados.
+     *
+     * POST /api/v2/product/search_ssp_list
+     *
+     * @param  list<string>|null  $imageIdList
+     * @return array<string, mixed> response{ssp_list[]}
+     */
+    public function searchSspList(?string $title = null, ?array $imageIdList = null): array
+    {
+        $body = [];
+        if ($title !== null && $title !== '') $body['title'] = $title;
+        if ($imageIdList !== null && $imageIdList !== []) $body['image_id_list'] = array_values($imageIdList);
+
+        $response = $this->makeRequest(HttpMethod::POST, '/api/v2/product/search_ssp_list', [], $body);
+
+        return $response['response'] ?? [];
+    }
+
+    /**
+     * Detalhe de um SSP ou CSSP (informe ao menos um; cssp_id tem prioridade).
+     * cssps[].tier_indices apontam pras opcoes do tier_variation do SSP.
+     *
+     * GET /api/v2/product/get_ssp_detail
+     *
+     * @return array<string, mixed> response{ssp_info}
+     */
+    public function getSspDetail(?int $sspId = null, ?int $csspId = null): array
+    {
+        $query = [];
+        if ($sspId !== null) $query['ssp_id'] = $sspId;
+        if ($csspId !== null) $query['cssp_id'] = $csspId;
+
+        $response = $this->makeRequest(HttpMethod::GET, '/api/v2/product/get_ssp_detail', $query);
+
+        return $response['response'] ?? [];
+    }
+
+    /**
+     * Recomendacoes de SSP pros anuncios da loja: auto_enroll_items (serao
+     * vinculados AUTOMATICAMENTE em auto_enroll_time se o vendedor nao agir)
+     * e possible_to_be_enroll_items (exigem confirmacao).
+     *
+     * GET /api/v2/product/get_ssp_recommendation
+     *
+     * @return array<string, mixed> response{auto_enroll_items[], possible_to_be_enroll_items[], auto_enroll_time}
+     */
+    public function getSspRecommendation(): array
+    {
+        $response = $this->makeRequest(HttpMethod::GET, '/api/v2/product/get_ssp_recommendation');
+
+        return $response['response'] ?? [];
+    }
+
+    /**
+     * Vincula modelos de um anuncio existente a CSSPs.
+     *
+     * POST /api/v2/product/link_item_to_ssp
+     *
+     * @param  list<array{model_id:int,cssp_id:int,ssp_id?:int}>  $modelCsspPairs  nao-vazio
+     * @return array<string, mixed> envelope (error/message/warning/request_id)
+     */
+    public function linkItemToSsp(int $itemId, array $modelCsspPairs): array
+    {
+        return $this->makeRequest(HttpMethod::POST, '/api/v2/product/link_item_to_ssp', [], [
+            'item_id' => $itemId,
+            'model_cssp_pairs' => array_values($modelCsspPairs),
+        ]);
+    }
+
+    /**
+     * Desfaz o vinculo de modelos com CSSPs. Se precisar de analise, a
+     * Shopee abre revisao e o resultado chega pelo v2.ssp_update_push.
+     *
+     * POST /api/v2/product/unlink_item_from_ssp
+     *
+     * @param  list<array{model_id:int,cssp_id:int,ssp_id?:int}>  $modelCsspPairs  nao-vazio
+     * @return array<string, mixed>
+     */
+    public function unlinkItemFromSsp(int $itemId, array $modelCsspPairs): array
+    {
+        return $this->makeRequest(HttpMethod::POST, '/api/v2/product/unlink_item_from_ssp', [], [
+            'item_id' => $itemId,
+            'model_cssp_pairs' => array_values($modelCsspPairs),
+        ]);
     }
 }

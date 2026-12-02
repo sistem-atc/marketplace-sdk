@@ -21,6 +21,22 @@ use SistemAtc\Marketplaces\Contracts\DTOInterface;
  *
  * Datas são epoch em segundos (int), não ISO — diferente do ML.
  *
+ * TRANSPORTADORA (anuncio 1446, jul/2026): no BR o `shippingCarrier` da RAIZ
+ * deixou de trazer o service_code ("Logística do vendedor" em vez de
+ * "Logística do vendedor - 3994"). O valor completo continua em
+ * `packageList[].shippingCarrier` — peça `package_list` em
+ * response_optional_fields (o default do SDK já pede) e leia de lá.
+ *
+ * CANCELAMENTO PARCIAL (anuncio 1603, BR só canais Turbo, motivo OUT_OF_STOCK):
+ * `canFullCancelOrder`/`canPartialCancelOrder` dizem o que o vendedor pode
+ * fazer; `buyerPreferenceForPartialCancellation` 0 = comprador aceita receber
+ * só o disponível, 1 = prefere cancelar o pedido inteiro. As quantidades por
+ * linha ficam em `itemList[]` (activeQty, cancelRequestedQty, cancelledQty,
+ * returnRequestedQty, returnedQty).
+ *
+ * `affiliateSampleType` (anuncio 1455): 1 = amostra reembolsável de afiliado
+ * (KOL compra e é reembolsado depois); null/0 = pedido comum.
+ *
  * @property list<OrderItem>|null $itemList
  * @property list<OrderPackage>|null $packageList
  */
@@ -56,6 +72,7 @@ final class OrderResponseDTO implements DTOInterface
         public readonly ?bool $actualShippingFeeConfirmed = null,
         public readonly ?float $estimatedShippingFee = null,
         public readonly ?float $reverseShippingFee = null,
+        // BR: SEM service_code desde jul/2026 — use packageList[].shippingCarrier.
         public readonly ?string $shippingCarrier = null,
         public readonly ?string $paymentMethod = null,
         public readonly ?int $orderChargeableWeightGram = null,
@@ -84,5 +101,6 @@ final class OrderResponseDTO implements DTOInterface
         public readonly ?array $itemList = null,
         #[ArrayOf(OrderPackage::class)]
         public readonly ?array $packageList = null,
+        public readonly ?int $affiliateSampleType = null,
     ) {}
 }

@@ -22,6 +22,7 @@ final class BuyerPaymentInfo implements DTOInterface
     use CastToArray;
 
     public function __construct(
+        // Ads Smart Voucher: desconto bancado pelo time de Ads (anuncio 1450).
         public readonly ?float $adsVoucherDiscount = null,
         public readonly ?float $bcrsDeposit = null,
         public readonly ?float $bulkyHandlingFee = null,

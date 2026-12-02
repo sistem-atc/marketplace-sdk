@@ -695,6 +695,11 @@ class AmsMethods extends BaseMethods
      * ⚠️ page_size ≤ 500 e page_no × page_size ≤ 10000 — para volumes maiores,
      * fatie por janela de tempo.
      *
+     * BR (anuncio 1455): list[].items[] traz seller_service_fee_rate e
+     * seller_service_fee (STRINGS decimais) — taxa de intermediacao da Shopee
+     * sobre afiliados = item_brand_commission × seller_service_fee_rate. Fora
+     * do BR vem 0.
+     *
      * @param  array<string, mixed>  $filters
      * @return array<string, mixed>  list[], total_count, has_more
      */
@@ -728,6 +733,9 @@ class AmsMethods extends BaseMethods
      * Filtros opcionais: order_sn, l1/l2/l3_category_id, item_id, item_name,
      * verified_status (Valid|Invalid), attr_campaign_id.
      * page_size ≤ 500 e page_no × page_size ≤ 10000.
+     *
+     * BR (anuncio 1455): list[].items[] traz seller_service_fee_rate e
+     * seller_service_fee, como no getConversionReport().
      *
      * @param  array<string, mixed>  $filters
      * @return array<string, mixed>  list[], total_count, has_more

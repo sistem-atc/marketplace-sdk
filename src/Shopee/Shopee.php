@@ -37,6 +37,8 @@ use SistemAtc\Marketplaces\Shopee\Endpoints\Shop\ShopMethods;
 use SistemAtc\Marketplaces\Shopee\Endpoints\AccountHealth\AccountHealthMethods;
 use SistemAtc\Marketplaces\Shopee\Endpoints\Sbs\SbsMethods;
 use SistemAtc\Marketplaces\Shopee\Endpoints\Ams\AmsMethods;
+use SistemAtc\Marketplaces\Shopee\Endpoints\Buybox\BuyboxMethods;
+use SistemAtc\Marketplaces\Shopee\Endpoints\BusinessInsights\BusinessInsightsMethods;
 
 class Shopee
 {
@@ -198,5 +200,17 @@ class Shopee
     public function ams(MarketplaceIntegration $integration): AmsMethods
     {
         return new AmsMethods(HttpClientFactory::make($integration), $integration);
+    }
+
+    /** Buybox / "Hot Listing" (so' BR): participacao por modelo e desempenho. */
+    public function buybox(MarketplaceIntegration $integration): BuyboxMethods
+    {
+        return new BuyboxMethods(HttpClientFactory::make($integration), $integration);
+    }
+
+    /** Business Insights (metricas do Seller Center) — hoje o painel de Hot Listing. */
+    public function businessInsights(MarketplaceIntegration $integration): BusinessInsightsMethods
+    {
+        return new BusinessInsightsMethods(HttpClientFactory::make($integration), $integration);
     }
 }

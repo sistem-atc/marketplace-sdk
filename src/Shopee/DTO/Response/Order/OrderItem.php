@@ -8,6 +8,7 @@ use SistemAtc\Marketplaces\Common\Attributes\ArrayOf;
 use SistemAtc\Marketplaces\Common\Traits\AutoHydrate;
 use SistemAtc\Marketplaces\Common\Traits\CastToArray;
 use SistemAtc\Marketplaces\Contracts\DTOInterface;
+use SistemAtc\Marketplaces\Shopee\Support\Uint64;
 
 /**
  * Linha do pedido (`item_list[]`) — produto/variação + preço + quantidade.
@@ -20,7 +21,9 @@ use SistemAtc\Marketplaces\Contracts\DTOInterface;
  */
 final class OrderItem implements DTOInterface
 {
-    use AutoHydrate;
+    use AutoHydrate {
+        fromArray as private autoHydrate;
+    }
     use CastToArray;
 
     public function __construct(
@@ -39,7 +42,9 @@ final class OrderItem implements DTOInterface
         public readonly ?bool $mainItem = null,
         public readonly ?int $addOnDealId = null,
         public readonly ?string $promotionType = null,
-        public readonly ?int $promotionId = null,
+        // uint64 na Shopee: int quando cabe, string exata quando passa de
+        // PHP_INT_MAX (ver Support\Uint64).
+        public readonly int|string|null $promotionId = null,
         public readonly ?int $orderItemId = null,
         public readonly ?int $lineItemId = null,
         public readonly ?int $promotionGroupId = null,
@@ -60,4 +65,10 @@ final class OrderItem implements DTOInterface
         #[ArrayOf(ItemPromotion::class)]
         public readonly ?array $promotionList = null,
     ) {}
+
+    /** @param array<string, mixed> $data */
+    public static function fromArray(array $data): static
+    {
+        return self::autoHydrate(Uint64::normalizeKeys($data, ['promotion_id']));
+    }
 }

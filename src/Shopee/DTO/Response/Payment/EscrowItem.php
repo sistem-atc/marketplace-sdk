@@ -8,6 +8,7 @@ use SistemAtc\Marketplaces\Common\Attributes\ArrayOf;
 use SistemAtc\Marketplaces\Common\Traits\AutoHydrate;
 use SistemAtc\Marketplaces\Common\Traits\CastToArray;
 use SistemAtc\Marketplaces\Contracts\DTOInterface;
+use SistemAtc\Marketplaces\Shopee\Support\Uint64;
 
 /**
  * Linha do pedido no escrow (`order_income.items[]`) — a visão FINANCEIRA do
@@ -22,7 +23,9 @@ use SistemAtc\Marketplaces\Contracts\DTOInterface;
  */
 final class EscrowItem implements DTOInterface
 {
-    use AutoHydrate;
+    use AutoHydrate {
+        fromArray as private autoHydrate;
+    }
     use CastToArray;
 
     public function __construct(
@@ -50,7 +53,9 @@ final class EscrowItem implements DTOInterface
         public readonly ?float $buyerPaidExtendedWarranty = null,
         public readonly ?float $bcrsDeposit = null,
         // Campanha
-        public readonly ?int $activityId = null,
+        // uint64 na Shopee: int quando cabe, string exata quando passa de
+        // PHP_INT_MAX (ver Support\Uint64).
+        public readonly int|string|null $activityId = null,
         public readonly ?string $activityType = null,
         // Flags
         public readonly ?bool $isMainItem = null,
@@ -61,4 +66,10 @@ final class EscrowItem implements DTOInterface
         // Sempre vazio no corpus BR; a Shopee não documenta a shape interna.
         public readonly ?array $kitItems = null,
     ) {}
+
+    /** @param array<string, mixed> $data */
+    public static function fromArray(array $data): static
+    {
+        return self::autoHydrate(Uint64::normalizeKeys($data, ['activity_id']));
+    }
 }

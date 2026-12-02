@@ -69,12 +69,36 @@ abstract class BaseMethods
             return $this->makeRequest($method, $apiPath, $query, $body, $publicApi, $retryAttempt + 1, $merchantApi);
         }
 
-        $data = $response->json() ?? [];
+        $data = $this->decodeJson($response);
         if ($response->failed() || ! empty($data['error'])) {
             $this->handleError($response);
         }
 
         return $data;
+    }
+
+    /**
+     * Decodifica o corpo preservando inteiros GRANDES como string.
+     *
+     * Desde 31/07/2026 (anuncio 1511) promotion_id/activity_id sao uint64 em
+     * escrow, get_item_promotion, get_model_list e returns.get_return_detail.
+     * O `$response->json()` do Laravel decodifica sem JSON_BIGINT_AS_STRING:
+     * numero acima de PHP_INT_MAX vira float e perde os ultimos digitos em
+     * silencio. Com a flag ele chega como string exata (e quem cabe em int
+     * continua int — nada muda pros valores normais). Ver Support\Uint64.
+     *
+     * @return array<string, mixed>
+     */
+    protected function decodeJson(Response $response): array
+    {
+        $body = $response->body();
+        if ($body === '') {
+            return [];
+        }
+
+        $data = json_decode($body, true, 512, JSON_BIGINT_AS_STRING);
+
+        return is_array($data) ? $data : [];
     }
 
     protected function executeRequest(

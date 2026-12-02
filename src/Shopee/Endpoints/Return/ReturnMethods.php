@@ -12,6 +12,17 @@ use SistemAtc\Marketplaces\Shopee\Exceptions\ShopeeRequestException;
 
 class ReturnMethods extends BaseMethods
 {
+    /**
+     * Lista de devolucoes (response.return[]). Campos de 2026 por devolucao:
+     *  - is_partial_quantity_return: comprador devolve so' parte da qtd
+     *    (anuncio 1528);
+     *  - is_refund_amount_adjusted: reembolso efetivo < maximo reembolsavel
+     *    (anuncio 1528);
+     *  - shipping_fee_responsibility: Pending | Seller | Shopee — quem paga o
+     *    frete da devolucao antes da cobertura do Devolucao Facil (anuncio
+     *    1556; so' vendedor local BR; opcional, some quando a devolucao e'
+     *    cancelada/fechada).
+     */
     public function getReturnList(int $pageNo = 0, int $pageSize = 20): array
     {
         return $this->makeRequest(HttpMethod::GET, '/api/v2/returns/get_return_list', [
@@ -20,6 +31,12 @@ class ReturnMethods extends BaseMethods
         ]);
     }
 
+    /**
+     * Detalhe da devolucao. Alem dos campos de getReturnList(), traz
+     * shipping_fee_responsibility_reason (codigo; descricao na Data
+     * Definition da Shopee — anuncio 1556). activity[].activity_id e' uint64
+     * (anuncio 1511): acima de PHP_INT_MAX chega como string exata.
+     */
     public function getReturnDetail(string $returnSn): array
     {
         return $this->makeRequest(HttpMethod::GET, '/api/v2/returns/get_return_detail', [
