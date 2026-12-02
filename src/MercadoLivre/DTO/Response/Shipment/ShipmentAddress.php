@@ -10,8 +10,13 @@ use SistemAtc\Marketplaces\Contracts\DTOInterface;
 use SistemAtc\Marketplaces\MercadoLivre\DTO\Shared\Common\NamedRef;
 
 /**
- * Endereço do envio — serve pra `receiver_address` E `sender_address` (mesma
- * shape; os campos de receiver ficam null no sender).
+ * Endereço do envio — serve pra `receiver_address` E `sender_address` do
+ * formato antigo (mesma shape; os campos de receiver ficam null no sender) e
+ * pra `origin.shipping_address`/`destination.shipping_address` do formato novo
+ * (`x-format-new`), onde o id vem em `address_id` e `receiver_name`/
+ * `receiver_phone` moram na ponta (ShipmentParty), não no endereço.
+ *
+ * `location_id` é string no formato antigo e int no novo: fica como veio.
  *
  * @property array<int|string, mixed>|null $types
  */
@@ -23,6 +28,7 @@ final class ShipmentAddress implements DTOInterface
     /** @param array<int|string, mixed>|null $types */
     public function __construct(
         public readonly ?int $id = null,
+        public readonly ?int $addressId = null,
         public readonly ?string $addressLine = null,
         public readonly ?string $streetName = null,
         public readonly ?string $streetNumber = null,
@@ -42,7 +48,7 @@ final class ShipmentAddress implements DTOInterface
         public readonly ?string $geolocationType = null,
         public readonly ?string $geolocationSource = null,
         public readonly ?string $geolocationLastUpdated = null,
-        public readonly ?string $locationId = null,
+        public readonly int|string|null $locationId = null,
         public readonly mixed $agency = null,
         public readonly mixed $node = null,
         public readonly ?array $types = null,

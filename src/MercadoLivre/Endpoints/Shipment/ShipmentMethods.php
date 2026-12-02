@@ -7,25 +7,47 @@ namespace SistemAtc\Marketplaces\MercadoLivre\Endpoints\Shipment;
 use SistemAtc\Marketplaces\MercadoLivre\Bases\BaseMethods;
 use SistemAtc\Marketplaces\Common\Enums\HttpMethod;
 use SistemAtc\Marketplaces\MercadoLivre\DTO\Response\Shipment\ShipmentHistoryEvent;
+use SistemAtc\Marketplaces\MercadoLivre\DTO\Response\Shipment\ShipmentOrderRef;
 use SistemAtc\Marketplaces\MercadoLivre\DTO\Response\Shipment\ShipmentResponseDTO;
 use SistemAtc\Marketplaces\MercadoLivre\Exceptions\MercadoLivreRequestException;
 
 class ShipmentMethods extends BaseMethods
 {
     /**
+     * Header obrigatório do /shipments/{id} e sub-recursos (doc "Gerenciamento
+     * de Envios"). Sem ele o ML ainda responde no formato ANTIGO, mas a doc
+     * declara o header obrigatório desde o desacoplamento de Shipping
+     * (12/10/2026) — não dependa da tolerância.
+     */
+    public const FORMAT_NEW_HEADER = ['x-format-new' => 'true'];
+
+    /**
      * Envio completo (GET /shipments/{id}) como DTO tipado — ponto UNICO de parse.
-     * Arvore tipada (status/substatus, logistic_type, tracking, receiver_address,
-     * shipping_option, status_history); `toArray()` e' LOSSLESS (validado contra
-     * 600 envios reais), entao serve pra acesso tipado E pra gravar o raw.
+     * Pede o formato NOVO (`x-format-new`); o DTO também lê o antigo (raw
+     * gravado antes da troca). Para ler independente do formato use os
+     * `resolved*()` do DTO.
      *
-     * 404 -> null (envio inexistente), como antes.
+     * 404 -> null (envio inexistente).
      */
     public function getShipment(int|string $shippingId): ?ShipmentResponseDTO
     {
+        $payload = $this->getShipmentRaw($shippingId);
+
+        return $payload === null ? null : ShipmentResponseDTO::fromArray($payload);
+    }
+
+    /**
+     * Mesmo GET /shipments/{id} (formato novo), devolvendo o JSON EXATAMENTE
+     * como veio — pra gravar o raw (INSERT-first) sem passar pelo DTO.
+     *
+     * 404 -> null.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function getShipmentRaw(int|string $shippingId): ?array
+    {
         try {
-            return ShipmentResponseDTO::fromArray(
-                $this->makeRequest(HttpMethod::GET, "/shipments/{$shippingId}")
-            );
+            return $this->makeRequest(HttpMethod::GET, "/shipments/{$shippingId}", headers: self::FORMAT_NEW_HEADER);
         } catch (MercadoLivreRequestException $e) {
             if ($e->status() === 404) return null;
             throw $e;
@@ -41,21 +63,28 @@ class ShipmentMethods extends BaseMethods
     }
 
     /**
-     * Historico de transicoes do envio como DTOs tipados.
+     * Historico de transicoes do envio como DTOs tipados
+     * (GET /shipments/{id}/history, formato novo).
+     *
+     * No formato novo do /shipments/{id} NÃO existe mais `status_history`:
+     * a data de cada transição (despachado, entregue, não entregue…) sai
+     * daqui — o primeiro evento com `status=shipped` é o antigo
+     * `status_history.date_shipped`.
      *
      * @return list<ShipmentHistoryEvent>
      */
     public function history(int|string $shipmentId): array
     {
-        $response = $this->httpClient->withHeaders(['x-format-new' => 'true'])->get("/shipments/{$shipmentId}/history");
-        if ($response->failed()) throw new MercadoLivreRequestException($response);
+        // Via makeRequest (clona o client): `withHeaders()` direto no client
+        // compartilhado vazava o header pras chamadas seguintes.
+        $json = $this->makeRequest(HttpMethod::GET, "/shipments/{$shipmentId}/history", headers: self::FORMAT_NEW_HEADER);
 
-        $events = $response->json()['history'] ?? $response->json();
+        $events = $json['history'] ?? $json;
 
-        return array_map(
+        return array_values(array_map(
             fn (array $e) => ShipmentHistoryEvent::fromArray($e),
-            (array) $events,
-        );
+            array_filter((array) $events, 'is_array'),
+        ));
     }
 
     // ------------------------------------------------------------------
@@ -66,6 +95,9 @@ class ShipmentMethods extends BaseMethods
      * Itens do envio (GET /shipments/{id}/items) — item_id, quantity, variation_id,
      * dimensions. Exige header `x-format-new: true`. O vendedor so ve os proprios
      * produtos; em carrinho (pack) vem 1 linha por item/variacao.
+     *
+     * `order_id` desta resposta foi DESCONTINUADO em 12/10/2026 (desacoplamento
+     * de Shipping): pra saber o pedido de cada item use orders()/orderRefs().
      *
      * @return array<int, array<string,mixed>>
      */
@@ -182,6 +214,10 @@ class ShipmentMethods extends BaseMethods
      * onde 1 shipment agrupa N orders. Exige header `X-New-Domain: true`
      * (obrigatorio neste recurso, sem ele 4xx).
      *
+     * Desde o desacoplamento de Shipping (12/10/2026) é o caminho OFICIAL
+     * envio → pedido (`order_id` saiu do /shipments/{id} e do /items).
+     * 204 (envio sem pedidos, raro) devolve [].
+     *
      * @return array<int, array<string,mixed>>
      */
     public function orders(int|string $shipmentId): array
@@ -191,6 +227,19 @@ class ShipmentMethods extends BaseMethods
             "/shipments/{$shipmentId}/orders",
             headers: ['X-New-Domain' => 'true'],
         );
+    }
+
+    /**
+     * Mesmo que orders(), tipado: 1 ShipmentOrderRef por item da venda.
+     *
+     * @return list<ShipmentOrderRef>
+     */
+    public function orderRefs(int|string $shipmentId): array
+    {
+        return array_values(array_map(
+            fn (array $row) => ShipmentOrderRef::fromArray($row),
+            array_filter($this->orders($shipmentId), 'is_array'),
+        ));
     }
 
     /**

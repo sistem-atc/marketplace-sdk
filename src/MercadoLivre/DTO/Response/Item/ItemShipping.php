@@ -11,6 +11,11 @@ use SistemAtc\Marketplaces\Contracts\DTOInterface;
 /**
  * Bloco `shipping` do anúncio — modalidade/frete grátis/logistic_type.
  *
+ * `logistic_type` é UM valor só, mas desde a convivência de logísticas
+ * (Full + Flex + Coleta no mesmo User Product, MLB) o anúncio pode operar em
+ * várias ao mesmo tempo. A lista real das logísticas ativas está em
+ * UserProductMethods::shippabilityServices()/activeLogisticTypes().
+ *
  * @property array<int|string, mixed> $methods
  * @property array<int|string, mixed> $tags
  */

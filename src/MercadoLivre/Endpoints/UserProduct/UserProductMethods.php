@@ -247,4 +247,55 @@ class UserProductMethods extends BaseMethods
             ['x-version' => (string) $version]
         );
     }
+
+    // -----------------------------------------------------------------
+    // Logísticas do user product (convivência Full + Flex + Coleta)
+    // -----------------------------------------------------------------
+
+    /**
+     * Serviços de logística disponíveis/ativos para um User Product
+     * (GET /customers/marketplace/sites/{site}/user-products/{id}/contracts/shippability/services).
+     * Evolução do /users/{id}/shipping_modes.
+     *
+     * CONVIVÊNCIA DE LOGÍSTICAS (MLB desde abr/2026, changelog 29/09/2026):
+     * um mesmo UP pode ter VÁRIAS logísticas ao mesmo tempo (fulfillment +
+     * cross_docking + self_service…). Mandar estoque pro Full ACRESCENTA a
+     * logística em vez de trocar. Por isso `item.shipping.logistic_type` (um
+     * valor só) não diz mais tudo — leia a lista `services[]` daqui.
+     *
+     * Com `$legacyAttributes=true` cada serviço traz
+     * `legacy_attributes{logistic_type, mode}` pra mapear pro vocabulário antigo.
+     * Resposta: `{services[{type, direction, flavor, speed,
+     * distribution_attributes[{stock_origin, transport_by, network_provider}],
+     * network{nodes}, legacy_attributes}]}`.
+     *
+     * @return array<string, mixed>
+     */
+    public function shippabilityServices(string $siteId, string $userProductId, bool $legacyAttributes = true): array
+    {
+        return $this->makeRequest(
+            HttpMethod::GET,
+            '/customers/marketplace/sites/'.rawurlencode($siteId).'/user-products/'.rawurlencode($userProductId).'/contracts/shippability/services',
+            $legacyAttributes ? ['legacy_attributes' => 'true'] : [],
+        );
+    }
+
+    /**
+     * Atalho de shippabilityServices(): lista distinta de `logistic_type`
+     * (vocabulário antigo) ativos no UP — ex.: ['cross_docking', 'fulfillment'].
+     *
+     * @return list<string>
+     */
+    public function activeLogisticTypes(string $siteId, string $userProductId): array
+    {
+        $types = [];
+        foreach ($this->shippabilityServices($siteId, $userProductId)['services'] ?? [] as $service) {
+            $type = $service['legacy_attributes']['logistic_type'] ?? null;
+            if (is_string($type) && $type !== '') {
+                $types[$type] = true;
+            }
+        }
+
+        return array_keys($types);
+    }
 }

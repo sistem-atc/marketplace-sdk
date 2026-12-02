@@ -1,0 +1,232 @@
+{
+  "snapshot_packing": {
+    "snapshot_id": "snap-pack",
+    "pack_hash": "hash-pack"
+  },
+  "external_key": null,
+  "threshold_cancellation": null,
+  "origin": {
+    "node": {
+      "node_id": "BRP000000001"
+    },
+    "shipping_address": {
+      "country": {
+        "id": "BR",
+        "name": "Brasil"
+      },
+      "address_line": "Avenida Teste 200",
+      "scoring": 1,
+      "types": [],
+      "agency": {
+        "carrier_id": null,
+        "phone": null,
+        "agency_id": null,
+        "description": null,
+        "type": null,
+        "open_hours": null
+      },
+      "city": {
+        "id": "BR-SP-44",
+        "name": "São Paulo"
+      },
+      "geolocation_type": "ROOFTOP",
+      "latitude": 0,
+      "address_id": 1234567890,
+      "municipality": {
+        "id": null,
+        "name": null
+      },
+      "version": "BR-fake",
+      "geolocation_source": "corrections-api",
+      "location_id": null,
+      "street_name": "Avenida Teste",
+      "zip_code": "06700000",
+      "node": null,
+      "intersection": null,
+      "street_number": "200",
+      "comment": "Apto 1",
+      "neighborhood": {
+        "id": null,
+        "name": "Centro"
+      },
+      "state": {
+        "id": "BR-SP",
+        "name": "São Paulo"
+      },
+      "geolocation_last_updated": "2026-06-01T14:37:17.119Z",
+      "longitude": 0
+    },
+    "type": "selling_address",
+    "sender_id": 111111111,
+    "snapshot": {
+      "id": "snap-origin",
+      "version": 1
+    }
+  },
+  "destination": {
+    "node": {
+      "node_id": "BRXX00001"
+    },
+    "comments": null,
+    "receiver_id": 222222222,
+    "receiver_name": "Comprador Teste",
+    "shipping_address": {
+      "country": {
+        "name": "Brasil",
+        "id": "BR"
+      },
+      "address_line": "Rua Exemplo 100",
+      "types": [
+        "agency_address"
+      ],
+      "agency": {
+        "carrier_id": 1,
+        "agency_id": "300000001",
+        "description": "Agência Exemplo",
+        "type": "place",
+        "open_hours": "Seg a sex 8h-18h",
+        "phone": "11900000000"
+      },
+      "city": {
+        "id": "TUxCQ1NBTzU0NTc",
+        "name": "São Paulo"
+      },
+      "geolocation_type": null,
+      "latitude": -23.55,
+      "municipality": {
+        "name": null,
+        "id": null
+      },
+      "street_name": "Rua Exemplo",
+      "zip_code": "01001000",
+      "geolocation_source": null,
+      "delivery_preference": "business",
+      "node": {
+        "logistic_center_id": null,
+        "node_id": null
+      },
+      "intersection": null,
+      "street_number": "100",
+      "comment": "",
+      "id": null,
+      "state": {
+        "id": "BR-SP",
+        "name": "São Paulo"
+      },
+      "neighborhood": {
+        "id": null,
+        "name": "Centro"
+      },
+      "geolocation_last_updated": null,
+      "longitude": -46.63
+    },
+    "type": "agency",
+    "receiver_phone": "11999990000",
+    "snapshot": {
+      "id": "snap-destination",
+      "version": 1
+    }
+  },
+  "source": {
+    "site_id": "MLB",
+    "market_place": "MELI",
+    "customer_id": null,
+    "application_id": null
+  },
+  "priority_class": {
+    "id": "60"
+  },
+  "lead_time": {
+    "processing_time": null,
+    "cost": 0,
+    "estimated_schedule_limit": {
+      "date": null
+    },
+    "cost_type": "free",
+    "estimated_delivery_final": {
+      "date": null
+    },
+    "buffering": {
+      "date": "2026-10-29T00:00:00.000Z"
+    },
+    "pickup_promise": {
+      "from": null,
+      "to": null
+    },
+    "list_cost": 8.65,
+    "estimated_delivery_limit": {
+      "date": null
+    },
+    "priority_class": {
+      "id": "60"
+    },
+    "delivery_promise": "estimated",
+    "shipping_method": {
+      "name": "Retirada Normal na agência",
+      "deliver_to": "agency",
+      "id": 535582,
+      "type": "slow"
+    },
+    "delivery_type": "estimated",
+    "service_id": 255682,
+    "estimated_delivery_time": {
+      "date": "2026-11-03T00:00:00.000-03:00",
+      "pay_before": "2026-10-29T10:00:00.000-03:00",
+      "schedule": null,
+      "unit": "hour",
+      "offset": {
+        "date": "2026-11-06T00:00:00.000-03:00",
+        "shipping": 48
+      },
+      "shipping": 144,
+      "time_frame": {
+        "from": null,
+        "to": null
+      },
+      "handling": 0,
+      "type": "known_frame"
+    },
+    "option_id": 410257194,
+    "estimated_delivery_extended": {
+      "date": null
+    },
+    "currency_id": "BRL"
+  },
+  "external_reference": null,
+  "tracking_number": "46000000001",
+  "id": 46000000001,
+  "real_time_tracking": null,
+  "tracking_method": "Agências Mercado Livre",
+  "last_updated": "2026-12-02T05:06:09.465-04:00",
+  "items_types": [
+    "unflyable",
+    "new",
+    "conveyable"
+  ],
+  "substatus": "delayed",
+  "date_created": "2026-10-28T11:17:32.788-04:00",
+  "tags": [],
+  "declared_value": 68.9,
+  "logistic": {
+    "mode": "me2",
+    "type": "cross_docking",
+    "direction": "forward"
+  },
+  "sibling": {
+    "date_created": null,
+    "description": null,
+    "last_updated": null,
+    "reason": null,
+    "sibling_id": null,
+    "source": null
+  },
+  "return_tracking_number": null,
+  "quotation": null,
+  "status": "not_delivered",
+  "dimensions": {
+    "height": 29,
+    "length": 7,
+    "weight": 1060,
+    "width": 27
+  }
+}

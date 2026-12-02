@@ -107,8 +107,12 @@ class OrderMethods extends BaseMethods
      * forward); com `$listAll=true` devolve um ARRAY [] com forward + return.
      * A Hosted View (`$hosted=true`) SEMPRE devolve array. A vista sem hosted
      * sera descontinuada no fim de setembro/2026 — prefira ler como lista.
-     * `$apiVersion='2'` (header X-Api-Version) traz PII completo em
-     * receiver_address (receiver_name/receiver_phone).
+     *
+     * DESACOPLAMENTO DE SHIPPING (12/10/2026): a resposta foi REDUZIDA a
+     * `id` (shipment_id) e `type` de cada envio da venda — sem endereço,
+     * status ou PII (o `$apiVersion='2'`, que trazia receiver_address, não
+     * tem mais efeito prático). Detalhe do envio: ShipmentMethods::getShipment();
+     * o `GET /orders/{id}` continua trazendo `shipping.id`.
      *
      * @return array<int|string, mixed>
      */
