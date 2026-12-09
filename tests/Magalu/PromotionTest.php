@@ -104,11 +104,11 @@ describe('PromotionMethods', function () {
         magaluPromotionSent('GET', 'https://api.magalu.com/seller/v1/promotions/promo-1/skus/SKU%201', [], null);
     });
 
-    it('updateSku: PATCH com preco promocional e limite', function () {
+    it('updateSku: PUT com preco promocional e limite (PATCH saiu em set/2026)', function () {
         $resp = magaluPromotionClient()->updateSku('promo-1', 'SKU1', channelId: 'ch-1', promotionalPrice: 4990, inventoryLimit: 10);
 
         expect($resp)->toBeArray()->toHaveKey('ok');
-        magaluPromotionSent('PATCH', 'https://api.magalu.com/seller/v1/promotions/promo-1/skus/SKU1', [], ['channel' => ['id' => 'ch-1'], 'price' => ['promotional' => ['value' => 4990, 'currency' => 'BRL', 'normalizer' => 100]], 'inventory' => ['limit' => 10]]);
+        magaluPromotionSent('PUT', 'https://api.magalu.com/seller/v1/promotions/promo-1/skus/SKU1', [], ['channel' => ['id' => 'ch-1'], 'price' => ['promotional' => ['value' => 4990, 'currency' => 'BRL', 'normalizer' => 100]], 'inventory' => ['limit' => 10]]);
     });
 
     it('removeSku: DELETE /seller/v1/promotions/{id}/skus/{sku}', function () {
@@ -130,5 +130,58 @@ describe('PromotionMethods', function () {
 
         expect($resp)->toBeArray()->toHaveKey('ok');
         magaluPromotionSent('DELETE', 'https://api.magalu.com/seller/v1/promotions/promo-1/subscriptions', [], null);
+    });
+
+    it('unsubscribe/removeSku: mandam o motivo no body quando informado', function () {
+        magaluPromotionClient()->unsubscribe('promo-1', reasonCode: 'OUT_OF_STOCK', reasonDescription: 'Sem estoque');
+        magaluPromotionClient()->removeSku('promo-1', 'SKU1', reasonCode: 'PRICE');
+
+        magaluPromotionSent('DELETE', 'https://api.magalu.com/seller/v1/promotions/promo-1/subscriptions', [], ['reason' => ['code' => 'OUT_OF_STOCK', 'description' => 'Sem estoque']]);
+        magaluPromotionSent('DELETE', 'https://api.magalu.com/seller/v1/promotions/promo-1/skus/SKU1', [], ['reason' => ['code' => 'PRICE']]);
+    });
+
+    it('list: status repetido na query (?status=a&status=b), nunca status[0]=', function () {
+        magaluPromotionClient()->list(['status' => ['active', 'pending'], 'type' => 'coupon_discount'], limit: 10);
+
+        Http::assertSent(function (Request $req): bool {
+            $q = (string) parse_url($req->url(), PHP_URL_QUERY);
+
+            return $req->method() === 'GET'
+                && str_starts_with($req->url(), 'https://api.magalu.com/seller/v1/promotions?')
+                && $q === 'status=active&status=pending&type=coupon_discount&_limit=10&_offset=0'
+                && $req->hasHeader('X-Tenant-Id', 'tenant-promotion');
+        });
+    });
+
+    it('list: status como string unica vai como parametro simples', function () {
+        magaluPromotionClient()->list(['status' => 'finished']);
+
+        magaluPromotionSent('GET', 'https://api.magalu.com/seller/v1/promotions', ['status' => 'finished', '_limit' => '50', '_offset' => '0'], null);
+    });
+
+    it('create: POST /seller/v1/promotions com o body inteiro', function () {
+        $data = [
+            'name' => 'Black',
+            'channel' => ['id' => 'ch-1', 'name' => 'Magalu'],
+            'type' => ['id' => 'percentage_discount', 'description' => 'Desconto'],
+            'validity' => ['starts_at' => '2026-12-10T00:00:00Z', 'ends_at' => '2026-12-20T00:00:00Z'],
+            'scope' => ['type' => 'sku'],
+            'benefits' => ['type' => 'percentage_discount', 'investment' => ['seller' => ['value' => 10]]],
+        ];
+        magaluPromotionClient()->create($data);
+
+        magaluPromotionSent('POST', 'https://api.magalu.com/seller/v1/promotions', [], $data);
+    });
+
+    it('performance: GET /seller/v1/promotions/{id}/performance', function () {
+        magaluPromotionClient()->performance('promo-1');
+
+        magaluPromotionSent('GET', 'https://api.magalu.com/seller/v1/promotions/promo-1/performance', [], null);
+    });
+
+    it('listBySku: GET /seller/v1/skus/{sku}/promotions paginado', function () {
+        magaluPromotionClient()->listBySku('SKU 1', limit: 5, offset: 0, sort: 'updated_at:desc');
+
+        magaluPromotionSent('GET', 'https://api.magalu.com/seller/v1/skus/SKU%201/promotions', ['_limit' => '5', '_offset' => '0', '_sort' => 'updated_at:desc'], null);
     });
 });

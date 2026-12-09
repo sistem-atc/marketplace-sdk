@@ -38,3 +38,52 @@ it('Delivery: orderId direto + fallback order aninhado (passthrough)', function 
         ->and($nested->orderId)->toBeNull()
         ->and($nested->order)->toBe(['id' => 'O2', 'code' => 'C2']);
 });
+
+it('FulfillmentSignedUrl tipa tambem o expires_on', function () {
+    $dto = FulfillmentSignedUrl::fromArray(['signed_url' => 'https://x', 'expires_on' => '2026-12-09T10:17:07.000Z']);
+
+    expect($dto->expiresOn)->toBe('2026-12-09T10:17:07.000Z');
+});
+
+it('Delivery: no tracking (dez/2025) com code/url, legado preservado', function () {
+    $dto = Delivery::fromArray([
+        'id' => 'D1',
+        'tracking_url' => 'https://rastreio.magalog.com.br/?code_id=MLG1',
+        'tracking' => ['code' => 'MLG1', 'url' => 'https://rastreio.magalog.com.br/?code_id=MLG1'],
+    ]);
+
+    expect($dto->tracking?->code)->toBe('MLG1')
+        ->and($dto->tracking?->url)->toBe('https://rastreio.magalog.com.br/?code_id=MLG1')
+        ->and($dto->trackingUrl)->toBe('https://rastreio.magalog.com.br/?code_id=MLG1');
+});
+
+it('Order Delivery: NCM/cClassTrib no item e DIR no shipping (nov/2026, BETA)', function () {
+    $dto = \SistemAtc\Marketplaces\Magalu\DTO\Response\Order\Delivery::fromArray([
+        'id' => 'D1',
+        'shipping' => [
+            'tracking' => ['code' => 'MLG9', 'url' => 'https://r/?code_id=MLG9'],
+            'shipment_import_declaration' => [
+                'external_id' => 'DIR-1',
+                'shipment_id' => 'S-1',
+                'status' => ['id' => 'error', 'error_code' => 'E1', 'description' => 'falhou'],
+                'value' => ['currency' => 'BRL', 'normalizer' => 100, 'total' => 1234],
+                'paid_at' => null,
+            ],
+        ],
+        'items' => [['info' => ['sku' => 'SKU1', 'ncm' => '21069030', 'c_class_trib' => '000001'], 'quantity' => 1]],
+    ]);
+
+    $dir = $dto->shipping?->shipmentImportDeclaration;
+    expect($dto->items[0]->info->ncm)->toBe('21069030')
+        ->and($dto->items[0]->info->cClassTrib)->toBe('000001')
+        ->and($dto->shipping?->tracking?->code)->toBe('MLG9')
+        ->and($dir?->externalId)->toBe('DIR-1')
+        ->and($dir?->status)->toBe(['id' => 'error', 'error_code' => 'E1', 'description' => 'falhou'])
+        ->and($dir?->value['total'])->toBe(1234);
+});
+
+it('Order Delivery: sem DIR o campo fica null', function () {
+    $dto = \SistemAtc\Marketplaces\Magalu\DTO\Response\Order\Delivery::fromArray(['id' => 'D1', 'shipping' => ['shipment_import_declaration' => null]]);
+
+    expect($dto->shipping?->shipmentImportDeclaration)->toBeNull();
+});

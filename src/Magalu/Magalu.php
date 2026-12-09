@@ -26,6 +26,9 @@ use SistemAtc\Marketplaces\Magalu\Endpoints\Seller\SellerMethods;
 use SistemAtc\Marketplaces\Magalu\Endpoints\Fulfillment\FulfillmentMethods;
 use SistemAtc\Marketplaces\Magalu\Endpoints\Fulfillment\FiscalManagementMethods;
 use SistemAtc\Marketplaces\Magalu\Endpoints\Fulfillment\FiscalDocumentMethods;
+use SistemAtc\Marketplaces\Magalu\Endpoints\Ads\AdsMethods;
+use SistemAtc\Marketplaces\Magalu\Endpoints\Magalog\MagalogMethods;
+use SistemAtc\Marketplaces\Magalu\Endpoints\Carrier\OwnFleetMethods;
 
 class Magalu
 {
@@ -128,5 +131,23 @@ class Magalu
     public function fiscalDocuments(MarketplaceIntegration $integration): FiscalDocumentMethods
     {
         return new FiscalDocumentMethods(HttpClientFactory::make($integration), $integration);
+    }
+
+    /** Magalu Ads (Sponsored Products): campanhas, anuncios, metricas e saldo. */
+    public function ads(MarketplaceIntegration $integration): AdsMethods
+    {
+        return new AdsMethods(HttpClientFactory::make($integration), $integration);
+    }
+
+    /** Magalog (api.magalog.com.br): rastreio v2, relatorios, novos prazos e pincode. */
+    public function magalog(MarketplaceIntegration $integration): MagalogMethods
+    {
+        return new MagalogMethods(HttpClientFactory::make($integration), $integration);
+    }
+
+    /** Frota propria da transportadora (entregadores, convites, veiculos). */
+    public function ownFleet(MarketplaceIntegration $integration): OwnFleetMethods
+    {
+        return new OwnFleetMethods(HttpClientFactory::make($integration), $integration);
     }
 }

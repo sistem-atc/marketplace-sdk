@@ -181,10 +181,10 @@ describe('PortfolioMethods', function () {
         magaluPortfolioExtSent('PATCH', 'https://api.magalu.com/seller/v1/portfolios/medias/A/videos/v-1', [], ['status' => 'upload_complete']);
     });
 
-    it('confirmVideoUpload: POST portfolios/videos/{id}/confirm-upload', function () {
+    it('confirmVideoUpload: POST portfolios/medias/videos/{id}/confirm-upload', function () {
         $resp = magaluPortfolioExtClient()->confirmVideoUpload('v-1');
 
         expect($resp)->toBeArray()->toHaveKey('ok');
-        magaluPortfolioExtSent('POST', 'https://api.magalu.com/seller/v1/portfolios/videos/v-1/confirm-upload', [], null);
+        magaluPortfolioExtSent('POST', 'https://api.magalu.com/seller/v1/portfolios/medias/videos/v-1/confirm-upload', [], null);
     });
 });

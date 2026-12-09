@@ -16,5 +16,7 @@ final class FulfillmentSignedUrl implements DTOInterface
 
     public function __construct(
         public readonly ?string $signedUrl = null,
+        /** Quando o link expira (`expires_on`, ISO-8601). */
+        public readonly ?string $expiresOn = null,
     ) {}
 }

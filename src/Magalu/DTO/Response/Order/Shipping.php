@@ -29,5 +29,9 @@ final class Shipping implements DTOInterface
         public readonly ?PickupDetails $pickupDetails = null,
         public readonly ?Tracking $tracking = null,
         public readonly ?string $trackingUrl = null,
+        public readonly ?string $postingDate = null,
+        public readonly ?array $dropDetails = null,
+        /** (BETA, nov/2026) Declaração de Importação de Remessa — null sem remessa internacional. */
+        public readonly ?ShipmentImportDeclaration $shipmentImportDeclaration = null,
     ) {}
 }

@@ -39,5 +39,7 @@ final class Delivery implements DTOInterface
         public readonly ?array $events = null,
         #[ArrayOf(DeliveryReturn::class)]
         public readonly ?array $returns = null,
+        public readonly ?Tracking $tracking = null,
+        public readonly ?string $trackingUrl = null,
     ) {}
 }

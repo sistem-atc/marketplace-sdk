@@ -74,7 +74,9 @@ abstract class BaseMethods
     ): Response {
         $client = $headers ? (clone $this->httpClient)->withHeaders($headers) : $this->httpClient;
         return match ($method) {
-            HttpMethod::GET => $client->get($path, $query),
+            // Sem query, nao passa a opcao: `query => []` apaga a query que ja'
+            // veio no path (parametro repetido montado por repeatedQuery()).
+            HttpMethod::GET => $query ? $client->get($path, $query) : $client->get($path),
             HttpMethod::POST => $client->post($path.($query ? '?'.http_build_query($query) : ''), $body),
             HttpMethod::PUT => $client->put($path.($query ? '?'.http_build_query($query) : ''), $body),
             HttpMethod::PATCH => $client->patch($path.($query ? '?'.http_build_query($query) : ''), $body),
@@ -105,6 +107,39 @@ abstract class BaseMethods
     }
 
     /**
+     * URL absoluta na base `api.magalog.com.br` (Magalog: rastreio v2,
+     * relatorios de remessas, novos prazos, frota propria da transportadora,
+     * pincode). Mesmo Bearer + X-Tenant-Id. Config: marketplaces.magalu.magalog_base.
+     */
+    protected function magalogUrl(string $path): string
+    {
+        $base = rtrim((string) config('marketplaces.magalu.magalog_base', 'https://api.magalog.com.br'), '/');
+
+        return $base.$this->normalizePath($path);
+    }
+
+    /**
+     * Query com parametro repetido (`?status=a&status=b`). O client do Laravel
+     * serializa array como `status[0]=a`, que a Magalu rejeita; aqui os
+     * valores-lista viram chaves repetidas, prontas pra ir no path.
+     *
+     * @param array<string, mixed> $query
+     */
+    protected static function repeatedQuery(array $query): string
+    {
+        $pairs = [];
+        foreach ($query as $key => $value) {
+            if ($value === null) continue;
+            foreach (is_array($value) ? $value : [$value] as $v) {
+                $v = is_bool($v) ? ($v ? 'true' : 'false') : (string) $v;
+                $pairs[] = rawurlencode((string) $key).'='.rawurlencode($v);
+            }
+        }
+
+        return implode('&', $pairs);
+    }
+
+    /**
      * Requisicao cujo corpo de resposta NAO e' JSON (PDF/ZPL/anexo binario).
      * Devolve o body cru; erro HTTP vira MagaluRequestException.
      *
@@ -125,6 +160,10 @@ abstract class BaseMethods
             'status' => $e->status(),
             'magalu_error' => $e->magaluError(),
             'magalu_message' => $e->magaluMessage(),
+            'magalu_slug' => $e->slug(),
+            'details' => $e->details() ?: null,
+            // Corpo cru: 424/503 do gateway vem sem JSON e o motivo so' aparece aqui.
+            'body' => $e->responseJson() === [] ? ($e->body(1000) ?: null) : null,
             'url' => $e->url(),
             'integration_id' => $this->integration->getIntegrationIdentifier(),
         ]);

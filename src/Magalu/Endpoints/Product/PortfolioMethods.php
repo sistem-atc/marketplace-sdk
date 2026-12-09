@@ -322,12 +322,12 @@ class PortfolioMethods extends BaseMethods
     }
 
     /**
-     * Confirma o upload pelo id do video (POST /seller/v1/portfolios/videos/{id}/confirm-upload).
+     * Confirma o upload pelo id do video (POST /seller/v1/portfolios/medias/videos/{id}/confirm-upload).
      *
      * @return array<string, mixed>
      */
     public function confirmVideoUpload(string $videoId): array
     {
-        return $this->makeRequest(HttpMethod::POST, "/seller/v1/portfolios/videos/{$videoId}/confirm-upload");
+        return $this->makeRequest(HttpMethod::POST, "/seller/v1/portfolios/medias/videos/{$videoId}/confirm-upload");
     }
 }

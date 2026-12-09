@@ -70,10 +70,10 @@ beforeEach(function () {
 
 describe('FinancialAnalysisMethods', function () {
     it('listOrders: GET financial-analysis/orders com filtros e cursor', function () {
-        $resp = magaluFinancialAnalysisClient()->listOrders(['purchased_at__gte' => '2026-01-01T00:00:00Z', '_paginate' => 'cursor'], limit: 100);
+        $resp = magaluFinancialAnalysisClient()->listOrders(['purchased_at__gte' => '2026-01-01T00:00:00Z', 'purchased_at__lte' => '2026-01-15T23:59:59Z', '_paginate' => 'cursor'], limit: 100);
 
         expect($resp)->toBeArray()->toHaveKey('ok');
-        magaluFinancialAnalysisSent('GET', 'https://api.magalu.com/seller/v1/financial-analysis/orders', ['purchased_at__gte' => '2026-01-01T00:00:00Z', '_paginate' => 'cursor', '_limit' => '100', '_offset' => '0'], null);
+        magaluFinancialAnalysisSent('GET', 'https://api.magalu.com/seller/v1/financial-analysis/orders', ['purchased_at__gte' => '2026-01-01T00:00:00Z', 'purchased_at__lte' => '2026-01-15T23:59:59Z', '_paginate' => 'cursor', '_limit' => '100', '_offset' => '0'], null);
     });
 
     it('getOrder: GET financial-analysis/orders/{id}', function () {
@@ -84,10 +84,40 @@ describe('FinancialAnalysisMethods', function () {
     });
 
     it('listTransactions: GET financial-analysis/transactions', function () {
-        $resp = magaluFinancialAnalysisClient()->listTransactions(['created_at__gte' => '2026-01-01T00:00:00Z', 'created_at__lte' => '2026-01-31T23:59:59Z']);
+        $resp = magaluFinancialAnalysisClient()->listTransactions(['created_at__gte' => '2026-01-01T00:00:00Z', 'created_at__lte' => '2026-01-15T23:59:59Z']);
 
         expect($resp)->toBeArray()->toHaveKey('ok');
-        magaluFinancialAnalysisSent('GET', 'https://api.magalu.com/seller/v1/financial-analysis/transactions', ['created_at__gte' => '2026-01-01T00:00:00Z', 'created_at__lte' => '2026-01-31T23:59:59Z', '_limit' => '50', '_offset' => '0'], null);
+        magaluFinancialAnalysisSent('GET', 'https://api.magalu.com/seller/v1/financial-analysis/transactions', ['created_at__gte' => '2026-01-01T00:00:00Z', 'created_at__lte' => '2026-01-15T23:59:59Z', '_limit' => '50', '_offset' => '0'], null);
+    });
+
+    it('listTransactions: sem o par de datas nem cursor, barra antes de chamar (422 na Magalu)', function () {
+        expect(fn () => magaluFinancialAnalysisClient()->listTransactions(['created_at__gte' => '2026-01-01T00:00:00Z']))
+            ->toThrow(InvalidArgumentException::class, 'created_at__gte + created_at__lte');
+        Http::assertNothingSent();
+    });
+
+    it('listTransactions: janela acima de 15 dias e barrada; 15 dias inclusivo passa', function () {
+        expect(fn () => magaluFinancialAnalysisClient()->listTransactions(['created_at__gte' => '2026-01-01T00:00:00Z', 'created_at__lte' => '2026-01-16T00:00:00Z']))
+            ->toThrow(InvalidArgumentException::class, '16 dias');
+        Http::assertNothingSent();
+
+        magaluFinancialAnalysisClient()->listTransactions(['created_at__gte' => '2026-01-01', 'created_at__lte' => '2026-01-15']);
+        Http::assertSentCount(1);
+    });
+
+    it('listTransactions: com _next_token segue sem exigir datas (paginacao por cursor)', function () {
+        magaluFinancialAnalysisClient()->listTransactions(['_next_token' => 'tok']);
+        Http::assertSentCount(1);
+    });
+
+    it('listOrders: aceita order_id sozinho; sem order_id nem par de datas, barra', function () {
+        magaluFinancialAnalysisClient()->listOrders(['order_id' => '132847080471234']);
+        Http::assertSentCount(1);
+
+        expect(fn () => magaluFinancialAnalysisClient()->listOrders(['purchased_at__gte' => '2026-01-01T00:00:00Z']))
+            ->toThrow(InvalidArgumentException::class, 'order_id');
+        expect(fn () => magaluFinancialAnalysisClient()->listOrders(['updated_at__gte' => '2026-01-10', 'updated_at__lte' => '2026-01-01']))
+            ->toThrow(InvalidArgumentException::class, 'anterior');
     });
 
     it('listTransactionsByBatch: GET transactions/{batch_id}', function () {

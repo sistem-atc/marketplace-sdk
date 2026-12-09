@@ -14,6 +14,9 @@ return [
         // Base das APIs Magalu Entregas/Magalog (fiscal-management, fiscal-documents,
         // schedules, inventories, conversations, questions, carrier, smart-label).
         'services_base' => env('MARKETPLACES_MAGALU_SERVICES_BASE_URL', 'https://services.magalu.com'),
+        // Base Magalog (rastreio v2, relatorios de remessas, novos prazos, frota
+        // propria da transportadora, pincode).
+        'magalog_base' => env('MARKETPLACES_MAGALU_MAGALOG_BASE_URL', 'https://api.magalog.com.br'),
         'token_url' => env('MARKETPLACES_MAGALU_TOKEN_URL', 'https://autoseg-idp.luizalabs.com/oauth/token'),
     ],
     'tiktok' => [

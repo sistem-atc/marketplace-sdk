@@ -32,5 +32,11 @@ final class ItemInfo implements DTOInterface
         public readonly ?array $images = null,
         public readonly ?array $attributes = null,
         public readonly ?array $extras = null,
+        /** (BETA, nov/2026) NCM do item, 8 dígitos. */
+        public readonly ?string $ncm = null,
+        /** (BETA, nov/2026) cClassTrib (reforma tributária), 6 dígitos. */
+        public readonly ?string $cClassTrib = null,
+        public readonly ?array $dimensions = null,
+        public readonly ?array $customizations = null,
     ) {}
 }

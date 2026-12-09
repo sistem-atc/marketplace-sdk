@@ -29,8 +29,10 @@ final class Delivery implements DTOInterface
         public readonly ?string $status = null,
         public readonly ?string $code = null,
         public readonly ?string $carrier = null,
+        /** @deprecated campo legado fora do nó `tracking` (dez/2025); use $tracking->code. */
         public readonly ?string $trackingCode = null,
         public readonly ?string $trackingUrl = null,
+        public readonly ?\SistemAtc\Marketplaces\Magalu\DTO\Response\Order\Tracking $tracking = null,
         public readonly ?string $estimatedDeliveryDate = null,
         public readonly ?string $shippedAt = null,
         public readonly ?string $deliveredAt = null,

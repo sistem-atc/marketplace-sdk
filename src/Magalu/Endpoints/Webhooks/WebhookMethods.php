@@ -9,6 +9,17 @@ use SistemAtc\Marketplaces\Common\Enums\HttpMethod;
 
 class WebhookMethods extends BaseMethods
 {
+    /**
+     * Inscricao v1 (PUT /v1/onboarding/signup): URL HTTPS obrigatoria (HTTP = 422)
+     * e cada subscription volta com `parameters.secret` (whsec_*) SO' neste
+     * response — guarde na hora (Support\WebhookSignature::secretsFromSignup).
+     * Chamar de novo gera secret novo e abre 1h de graca com as duas
+     * assinaturas. Notificacoes v1 vem assinadas (Support\WebhookSignature::verify).
+     * Escopo open:onboarding:write.
+     *
+     * @param array<string, mixed> $filterBy
+     * @return array<string, mixed>
+     */
     public function signup(string $webhookUrl, ?string $topicId = null, array $filterBy = []): array
     {
         return $this->signupVersion('v1', $webhookUrl, $topicId, $filterBy);
@@ -21,6 +32,10 @@ class WebhookMethods extends BaseMethods
 
     private function signupVersion(string $version, string $webhookUrl, ?string $topicId, array $filterBy): array
     {
+        if ($version === 'v1' && ! str_starts_with(strtolower($webhookUrl), 'https://')) {
+            throw new \InvalidArgumentException('Inscricao v1 de webhook Magalu exige URL HTTPS.');
+        }
+
         $body = ['webhook' => $webhookUrl];
         if ($topicId !== null && $topicId !== '') $body['topic_id'] = $topicId;
         if (!empty($filterBy)) $body['filter_by'] = $filterBy;
