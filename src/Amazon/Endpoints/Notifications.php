@@ -142,18 +142,45 @@ class Notifications
     }
 
     /**
+     * Tipos de notificacao em que a Amazon recusa a subscription sem
+     * `processingDirective.eventFilter` ("Processing Directive eventFilter must
+     * not be empty", InvalidInput). Sem filtro informado, vai so' o
+     * `eventFilterType`, que entrega todas as mudancas do tipo.
+     */
+    public const REQUIRES_EVENT_FILTER = ['ORDER_CHANGE'];
+
+    /**
      * Liga um notificationType a um destination (SELLER token).
      *
+     * `$processingDirective` segue o schema da Notifications API v1, por exemplo
+     * `['eventFilter' => ['eventFilterType' => 'ORDER_CHANGE',
+     * 'orderChangeTypes' => ['OrderStatusChange', 'BuyerRequestedChange']]]`.
+     *
+     * @param  array<string, mixed>|null  $processingDirective
      * @return array<string, mixed>  Subscription criada (com subscriptionId)
      */
-    public function createSubscription(string $notificationType, string $destinationId, string $payloadVersion = '1.0'): array
-    {
+    public function createSubscription(
+        string $notificationType,
+        string $destinationId,
+        string $payloadVersion = '1.0',
+        ?array $processingDirective = null,
+    ): array {
+        if ($processingDirective === null && in_array($notificationType, self::REQUIRES_EVENT_FILTER, true)) {
+            $processingDirective = ['eventFilter' => ['eventFilterType' => $notificationType]];
+        }
+
+        $body = [
+            'payloadVersion' => $payloadVersion,
+            'destinationId'  => $destinationId,
+        ];
+
+        if ($processingDirective !== null && $processingDirective !== []) {
+            $body['processingDirective'] = $processingDirective;
+        }
+
         $resp = $this->client->post(
             '/notifications/v1/subscriptions/'.rawurlencode($notificationType),
-            [
-                'payloadVersion' => $payloadVersion,
-                'destinationId'  => $destinationId,
-            ],
+            $body,
         );
 
         return data_get($resp, 'payload', []);
