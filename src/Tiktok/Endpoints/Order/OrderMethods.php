@@ -58,8 +58,14 @@ class OrderMethods extends BaseMethods
      * Lista pedidos numa janela de tempo (create_time ou update_time),
      * paginada por page_token.
      *
+     * A listagem sai ordenada pelo mesmo campo da janela (`sort_field`), do
+     * mais antigo para o mais novo (`sort_order=ASC`). Sem isso o TikTok ordena
+     * por create_time decrescente, e quem pagina por update_time e guarda o
+     * maior valor visto como cursor pula o que não leu quando para antes do fim.
+     *
      * @param  string  $sortField  'create_time' | 'update_time'
      * @param  string|null  $orderStatus  UNPAID | AWAITING_SHIPMENT | AWAITING_COLLECTION | IN_TRANSIT | DELIVERED | COMPLETED | CANCELLED
+     * @param  string  $sortOrder  'ASC' | 'DESC'
      */
     public function getOrderList(
         int $timeGe,
@@ -69,6 +75,7 @@ class OrderMethods extends BaseMethods
         int $pageSize = 50,
         string $pageToken = '',
         string $version = self::DEFAULT_VERSION,
+        string $sortOrder = 'ASC',
     ): OrderSearchResponseDTO {
         if ($timeLt - $timeGe > self::MAX_TIME_RANGE_SECONDS) {
             throw new InvalidArgumentException(sprintf(
@@ -79,6 +86,8 @@ class OrderMethods extends BaseMethods
 
         $query = [
             'page_size' => min($pageSize, self::MAX_PAGE_SIZE),
+            'sort_field' => $sortField,
+            'sort_order' => strtoupper($sortOrder) === 'DESC' ? 'DESC' : 'ASC',
         ];
         if ($pageToken !== '') {
             $query['page_token'] = $pageToken;
